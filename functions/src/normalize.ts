@@ -1,5 +1,5 @@
-// Pure normalisation of the model's output.
-// Kept free of Deno/network APIs so it can be unit-tested with plain Node.
+// Pure normalisation of the model's output — no Firebase imports, so it can be
+// unit-tested with plain Node.
 
 export interface ParsedItem {
   name: string;

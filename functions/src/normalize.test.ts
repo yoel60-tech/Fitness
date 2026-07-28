@@ -1,4 +1,4 @@
-// Run with: node --experimental-strip-types --test normalize.test.ts
+// Run with: node --experimental-strip-types --test src/normalize.test.ts
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { normalizeParseResult } from "./normalize.ts";
@@ -74,7 +74,6 @@ test("passes a clarifying question through", () => {
 });
 
 test("falls back to parsed when a clarification carries no question", () => {
-  // Otherwise the user would get an empty screen with nothing to answer.
   const result = normalizeParseResult({
     status: "needs_clarification",
     question: "   ",

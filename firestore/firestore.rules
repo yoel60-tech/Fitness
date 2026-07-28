@@ -1,0 +1,77 @@
+rules_version = '2';
+
+// Access model: everyone in a family can READ each other's log (the family
+// agreed privacy isn't a concern here), but only the owner can WRITE.
+// Family membership changes go through Cloud Functions, which use the Admin
+// SDK and bypass these rules — clients can never move themselves into a family.
+
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function isSelf(uid) {
+      return signedIn() && request.auth.uid == uid;
+    }
+
+    function myFamilyId() {
+      return get(/databases/$(database)/documents/users/$(request.auth.uid)).data.familyId;
+    }
+
+    function familyOf(uid) {
+      return get(/databases/$(database)/documents/users/$(uid)).data.familyId;
+    }
+
+    // True when the signed-in user and `uid` share a non-null family.
+    function sameFamily(uid) {
+      return signedIn()
+        && myFamilyId() != null
+        && myFamilyId() == familyOf(uid);
+    }
+
+    match /users/{uid} {
+      allow read: if isSelf(uid) || sameFamily(uid);
+      allow create: if isSelf(uid);
+      // familyId is set by Cloud Functions only — a client must not grant
+      // itself membership by writing this field.
+      allow update: if isSelf(uid)
+        && (!request.resource.data.diff(resource.data).affectedKeys()
+              .hasAny(['familyId']));
+      allow delete: if false;
+
+      match /entries/{entryId} {
+        allow read: if isSelf(uid) || sameFamily(uid);
+        allow write: if isSelf(uid);
+      }
+    }
+
+    match /families/{familyId} {
+      allow read: if signedIn() && myFamilyId() == familyId;
+      // Created and renamed through Cloud Functions.
+      allow write: if false;
+
+      match /savedMeals/{mealId} {
+        // Visible if it's yours, or if it was shared with the family.
+        allow read: if signedIn()
+          && myFamilyId() == familyId
+          && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+
+        allow create: if signedIn()
+          && myFamilyId() == familyId
+          && request.resource.data.ownerId == request.auth.uid;
+
+        allow update, delete: if signedIn()
+          && myFamilyId() == familyId
+          && resource.data.ownerId == request.auth.uid;
+      }
+    }
+
+    // Invite codes are issued and redeemed by Cloud Functions. Leaving them
+    // unreadable stops anyone from enumerating codes to join a family.
+    match /invites/{code} {
+      allow read, write: if false;
+    }
+  }
+}
