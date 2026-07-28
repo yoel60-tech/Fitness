@@ -30,7 +30,10 @@
 ## מסמכים
 
 - [איפיון ארכיטקטורה מלא](docs/ARCHITECTURE.md)
+- [הקמת Supabase (Phase 0)](supabase/README.md)
 
 ## סטטוס
 
-בשלב איפיון. הבנייה מתוכננת ב-6 שלבים (ראה [Milestones](docs/ARCHITECTURE.md#תוכנית-בנייה-מדורגת-milestones)).
+**Phase 0 בתהליך** — סכימת מסד הנתונים, פונקציות משפחה/הזמנות ומדיניות RLS מוכנות כמיגרציות
+(`supabase/migrations/`). הבנייה מתוכננת ב-6 שלבים (ראה
+[Milestones](docs/ARCHITECTURE.md#תוכנית-בנייה-מדורגת-milestones)).
