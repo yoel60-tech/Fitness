@@ -16,13 +16,13 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.credentials.CredentialManager
 import androidx.credentials.GetCredentialRequest
-import com.fitness.core.BuildConfig
-import com.fitness.core.remote.RemoteDataSource
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewModelScope
+import com.fitness.app.R
+import com.fitness.core.remote.FirestoreDataSource
 import com.google.android.libraries.identity.googleid.GetGoogleIdOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -33,13 +33,16 @@ import java.security.MessageDigest
 import java.util.UUID
 
 /**
- * Google Sign-In through Credential Manager. Google is given the SHA-256 of the
- * nonce while Supabase gets the raw value — that pairing is what proves the
- * token was minted for this sign-in attempt.
+ * Google Sign-In through Credential Manager, handed to Firebase Auth.
+ *
+ * The server client ID comes from google-services.json — the google-services
+ * plugin generates default_web_client_id — so there is nothing to configure by
+ * hand. Google receives the SHA-256 of the nonce; that pairing is what proves
+ * the token was minted for this sign-in attempt.
  */
-class GoogleAuth(private val remote: RemoteDataSource = RemoteDataSource()) {
+class GoogleAuth(private val remote: FirestoreDataSource = FirestoreDataSource()) {
 
-    suspend fun signIn(context: Context) {
+    suspend fun signIn(context: Context): String {
         val rawNonce = UUID.randomUUID().toString()
         val hashedNonce = MessageDigest.getInstance("SHA-256")
             .digest(rawNonce.toByteArray())
@@ -47,7 +50,7 @@ class GoogleAuth(private val remote: RemoteDataSource = RemoteDataSource()) {
 
         val option = GetGoogleIdOption.Builder()
             .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(BuildConfig.GOOGLE_WEB_CLIENT_ID)
+            .setServerClientId(context.getString(R.string.default_web_client_id))
             .setNonce(hashedNonce)
             .build()
 
@@ -58,7 +61,7 @@ class GoogleAuth(private val remote: RemoteDataSource = RemoteDataSource()) {
         val result = CredentialManager.create(context).getCredential(context, request)
         val credential = GoogleIdTokenCredential.createFrom(result.credential.data)
 
-        remote.signInWithGoogle(credential.idToken)
+        return remote.signInWithGoogle(credential.idToken)
     }
 }
 
@@ -78,7 +81,9 @@ class AuthViewModel(
                     onSuccess()
                 }
                 .onFailure {
-                    _state.value = AuthState(error = "ההתחברות נכשלה. בדוק חיבור לאינטרנט ונסה שוב.")
+                    _state.value = AuthState(
+                        error = "ההתחברות נכשלה. בדוק חיבור לאינטרנט ונסה שוב.",
+                    )
                 }
         }
     }

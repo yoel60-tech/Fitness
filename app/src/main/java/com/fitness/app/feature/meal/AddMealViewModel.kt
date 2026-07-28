@@ -6,9 +6,10 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fitness.core.AppContainer
+import com.fitness.core.model.MealEntry
+import com.fitness.core.model.MealItem
 import com.fitness.core.model.ParseTurn
-import com.fitness.core.model.ParsedItem
-import com.fitness.core.repository.toParsedItem
+import com.fitness.core.repository.toMealItem
 import com.fitness.core.util.DateTimes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -16,6 +17,7 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDateTime
+import java.util.UUID
 
 /**
  * Drives one meal entry from free text to a saved row.
@@ -36,14 +38,14 @@ class AddMealViewModel(
     /** Opens the screen on an existing entry so it can be edited or deleted. */
     fun loadForEdit(entryId: String) {
         viewModelScope.launch {
-            val entry = container.meals.getEntry(entryId) ?: return@launch
-            val items = container.meals.itemsFor(entryId).map { it.toParsedItem() }
+            val entry = container.meals.getEntry(userId, entryId) ?: return@launch
             _state.update {
                 it.copy(
                     stage = Stage.PREVIEW,
                     editingEntryId = entryId,
-                    text = entry.rawText.orEmpty(),
-                    items = items,
+                    text = entry.rawText,
+                    items = entry.items,
+                    source = entry.source,
                     eatenAt = DateTimes.toLocalDateTime(DateTimes.toIso(entry.eatenAtMillis)),
                 )
             }
@@ -53,13 +55,14 @@ class AddMealViewModel(
     /** One-tap add from the saved-meal list — skips the AI entirely. */
     fun loadFromSavedMeal(savedMealId: String) {
         viewModelScope.launch {
-            val meal = container.savedMeals.get(savedMealId) ?: return@launch
+            val familyId = container.profiles.get(userId)?.familyId ?: return@launch
+            val meal = container.savedMeals.get(familyId, savedMealId) ?: return@launch
             _state.update {
                 it.copy(
                     stage = Stage.PREVIEW,
                     text = meal.name,
-                    items = listOf(meal.toParsedItem()),
-                    source = "saved",
+                    items = listOf(meal.toMealItem()),
+                    source = MealEntry.SOURCE_SAVED,
                 )
             }
         }
@@ -153,7 +156,7 @@ class AddMealViewModel(
 
     // ---- editing the preview ----
 
-    fun updateItem(index: Int, item: ParsedItem) = _state.update { current ->
+    fun updateItem(index: Int, item: MealItem) = _state.update { current ->
         current.copy(items = current.items.toMutableList().apply { this[index] = item })
     }
 
@@ -162,39 +165,31 @@ class AddMealViewModel(
     }
 
     fun addBlankItem() = _state.update { current ->
-        current.copy(
-            items = current.items + ParsedItem("", 1.0, "יחידה", 0, 0.0, 1.0),
-        )
+        current.copy(items = current.items + MealItem(name = "", quantity = 1.0, unit = "יחידה"))
     }
 
     fun save(onSaved: () -> Unit) {
         val current = _state.value
-        if (current.items.isEmpty() || userId.isEmpty()) return
+        val items = current.items.filter { it.name.isNotBlank() }
+        if (items.isEmpty() || userId.isEmpty()) return
 
-        viewModelScope.launch {
-            runCatching {
-                container.meals.saveEntry(
-                    userId = userId,
-                    eatenAtIso = DateTimes.fromLocalDateTime(current.eatenAt),
-                    rawText = current.text.ifBlank { current.items.joinToString(", ") { it.name } },
-                    items = current.items.filter { it.name.isNotBlank() },
-                    source = current.source,
-                    entryId = current.editingEntryId ?: java.util.UUID.randomUUID().toString(),
-                )
-            }
-                .onSuccess { onSaved() }
-                .onFailure { error ->
-                    _state.update { it.copy(error = error.message ?: "השמירה נכשלה") }
-                }
-        }
+        // The Firestore write is queued locally, so this returns immediately
+        // even with no connection.
+        container.meals.saveEntry(
+            uid = userId,
+            eatenAtMillis = DateTimes.toEpochMillis(DateTimes.fromLocalDateTime(current.eatenAt)),
+            rawText = current.text.ifBlank { items.joinToString(", ") { it.name } },
+            items = items,
+            source = current.source,
+            entryId = current.editingEntryId ?: UUID.randomUUID().toString(),
+        )
+        onSaved()
     }
 
     fun delete(onDeleted: () -> Unit) {
         val entryId = _state.value.editingEntryId ?: return
-        viewModelScope.launch {
-            container.meals.deleteEntry(entryId)
-            onDeleted()
-        }
+        container.meals.deleteEntry(userId, entryId)
+        onDeleted()
     }
 
     /** Saves the current preview as a reusable one-tap meal. */
@@ -204,9 +199,13 @@ class AddMealViewModel(
 
         viewModelScope.launch {
             val familyId = container.profiles.get(userId)?.familyId
+            if (familyId == null) {
+                _state.update { it.copy(error = "צריך להצטרף למשפחה כדי לשמור מנות") }
+                return@launch
+            }
             container.savedMeals.save(
-                ownerId = userId,
                 familyId = familyId,
+                ownerId = userId,
                 name = name,
                 calories = current.items.sumOf { it.calories },
                 proteinG = current.items.sumOf { it.proteinG },
@@ -230,12 +229,12 @@ data class AddMealState(
     val question: String = "",
     val answer: String = "",
     val history: List<ParseTurn> = emptyList(),
-    val items: List<ParsedItem> = emptyList(),
+    val items: List<MealItem> = emptyList(),
     val notes: String = "",
     val lowConfidence: Boolean = false,
     val eatenAt: LocalDateTime = LocalDateTime.now(),
     val editingEntryId: String? = null,
-    val source: String = "text",
+    val source: String = MealEntry.SOURCE_TEXT,
     val error: String? = null,
 ) {
     val totalCalories: Int get() = items.sumOf { it.calories }

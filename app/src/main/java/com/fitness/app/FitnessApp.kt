@@ -5,11 +5,5 @@ import com.fitness.core.AppContainer
 
 class FitnessApp : Application() {
 
-    lateinit var container: AppContainer
-        private set
-
-    override fun onCreate() {
-        super.onCreate()
-        container = AppContainer.get(this)
-    }
+    val container: AppContainer by lazy { AppContainer.get() }
 }

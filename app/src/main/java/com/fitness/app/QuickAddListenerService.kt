@@ -1,7 +1,6 @@
 package com.fitness.app
 
 import com.fitness.core.AppContainer
-import com.fitness.core.util.DateTimes
 import com.google.android.gms.wearable.MessageEvent
 import com.google.android.gms.wearable.WearableListenerService
 import kotlinx.coroutines.CoroutineScope
@@ -27,29 +26,21 @@ class QuickAddListenerService : WearableListenerService() {
         val text = String(messageEvent.data).trim()
         if (text.isEmpty()) return
 
-        val container = AppContainer.get(applicationContext)
+        val container = AppContainer.get()
         val userId = container.currentUserId ?: return
 
         scope.launch {
             runCatching {
                 val parsed = container.meals.parse(text)
                 container.meals.saveEntry(
-                    userId = userId,
-                    eatenAtIso = DateTimes.nowIso(),
+                    uid = userId,
+                    eatenAtMillis = System.currentTimeMillis(),
                     rawText = text,
                     items = parsed.items,
-                    source = "text",
-                )
-            }.onFailure {
-                // Offline or the call failed — queue it so the sync worker retries.
-                container.meals.saveEntry(
-                    userId = userId,
-                    eatenAtIso = DateTimes.nowIso(),
-                    rawText = text,
-                    items = emptyList(),
-                    source = "text",
                 )
             }
+            // Parsing needs the network. If it failed there is nothing to log —
+            // the user re-dictates rather than getting a zero-calorie row.
         }
     }
 

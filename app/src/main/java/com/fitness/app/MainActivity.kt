@@ -88,7 +88,7 @@ private fun FitnessNavHost(container: AppContainer) {
             // Someone who already belongs to a family shouldn't see this screen.
             LaunchedEffect(Unit) {
                 val userId = container.currentUserId
-                val profile = userId?.let { runCatching { container.profiles.refresh(it) }.getOrNull() }
+                val profile = userId?.let { runCatching { container.profiles.get(it) }.getOrNull() }
                 if (profile?.familyId != null) {
                     navController.navigate(Routes.TODAY) {
                         popUpTo(Routes.FAMILY) { inclusive = true }

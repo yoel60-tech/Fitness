@@ -10,48 +10,49 @@
 נמוך, נפילה חזרה כששאלת ההבהרה ריקה):
 
 ```bash
-cd supabase/functions/parse-meal
-node --experimental-strip-types --test normalize.test.ts
+cd functions
+node --experimental-strip-types --test src/normalize.test.ts
 # מצופה: # pass 7 / # fail 0
 ```
 
-כל שאר הבדיקות למטה דורשות פרויקט Supabase חי ומכשיר — הן לא רצו בסביבה שבה נכתב
+כל שאר הבדיקות למטה דורשות פרויקט Firebase חי ומכשיר — הן לא רצו בסביבה שבה נכתב
 הקוד.
 
 ---
 
-## 1. מסד נתונים ו-RLS
+## 1. Firestore וכללי האבטחה
 
 הבדיקה הקריטית: משתמש לא רואה נתונים של משפחה אחרת.
+הכי נוח דרך **Firestore Rules Playground** בקונסולה, או עם משתמשי בדיקה אמיתיים.
 
 צור שני משתמשים (`א`, `ב`) באותה משפחה ומשתמש שלישי (`ג`) במשפחה נפרדת, ואז:
 
 | בדיקה | ציפייה |
 |-------|--------|
-| `א` קורא `meal_entries` של `ב` | ✅ רואה (קריאה פתוחה במשפחה) |
-| `א` מנסה לערוך רשומה של `ב` | ❌ נדחה |
-| `א` מנסה למחוק רשומה של `ב` | ❌ נדחה |
-| `ג` קורא `meal_entries` של `א` | ❌ 0 שורות |
-| מנה עם `is_shared = false` | נראית רק לבעלים |
-| מנה עם `is_shared = true` | נראית ל-`א` ו-`ב`, לא ל-`ג` |
+| `א` קורא `users/{ב}/entries` | ✅ רואה (קריאה פתוחה במשפחה) |
+| `א` מנסה לכתוב ל-`users/{ב}/entries` | ❌ נדחה |
+| `ג` קורא `users/{א}/entries` | ❌ נדחה |
+| `א` מנסה לכתוב `familyId` על עצמו | ❌ נדחה (רק Functions) |
+| מנה עם `isShared = false` | נראית רק לבעלים |
+| מנה עם `isShared = true` | נראית ל-`א` ו-`ב`, לא ל-`ג` |
+| קריאה ל-`invites/{code}` מהלקוח | ❌ נדחה תמיד |
 
-בדיקת קודי הזמנה (SQL Editor):
+בדיקת קודי הזמנה (מהאפליקציה, או דרך ה-Emulator):
 
-```sql
-select public.create_family('משפחת בדיקה');
-select public.create_invite();          -- שמור את הקוד
-select public.redeem_invite('<CODE>');  -- ממשתמש אחר → מצטרף
-select public.redeem_invite('<CODE>');  -- שוב → 'invite already used'
-select public.redeem_invite('XXXXXXXX');-- → 'invalid invite code'
-```
+| פעולה | ציפייה |
+|-------|--------|
+| `createInvite` ואז `redeemInvite` ממשתמש אחר | מצטרף למשפחה |
+| `redeemInvite` שוב עם אותו קוד | "קוד ההזמנה כבר נוצל" |
+| `redeemInvite` עם קוד שלא קיים | "קוד ההזמנה אינו קיים" |
 
 ---
 
-## 2. פענוח AI (`parse-meal`)
+## 2. פענוח AI (`parseMeal`)
+
+הרץ `firebase emulators:start --only functions` ואז:
 
 ```bash
-BASE='https://<PROJECT_REF>.supabase.co/functions/v1/parse-meal'
-AUTH='Authorization: Bearer <ANON_KEY>'
+BASE='http://127.0.0.1:5001/<PROJECT_ID>/europe-west1/parseMeal'
 ```
 
 | קלט | ציפייה |
@@ -65,12 +66,12 @@ AUTH='Authorization: Bearer <ANON_KEY>'
 בדיקת סבב ההבהרה — שלח את התשובה עם ההיסטוריה:
 
 ```bash
-curl -X POST "$BASE" -H "$AUTH" -H 'Content-Type: application/json' -d '{
+curl -X POST "$BASE" -H 'Content-Type: application/json' -d '{"data":{
   "text": "חצי כוס",
   "history": [
     {"role":"user","content":"אכלתי אורז"},
     {"role":"assistant","content":"כמה אורז, בערך?"}
-  ]}'
+  ]}}'
 # מצופה: status: parsed עם כמות אורז סבירה
 ```
 
@@ -115,9 +116,9 @@ curl -X POST "$BASE" -H "$AUTH" -H 'Content-Type: application/json' -d '{
    "ממתין לסנכרון".
 4. ערוך רשומה קיימת → נשמר מקומית.
 5. נסה להזין טקסט חופשי → **צפוי להיכשל** (הפענוח דורש רשת) — זו התנהגות מתוכננת.
-6. כבה מצב טיסה, המתן ~30 שניות (WorkManager) או פתח מחדש את האפליקציה.
-7. **התווית "ממתין לסנכרון" נעלמת**, והנתונים מופיעים בדשבורד של Supabase.
-8. ודא ש**לא נוצרו כפילויות** — מזהי ה-UUID נוצרים בלקוח בדיוק בשביל זה.
+6. כבה מצב טיסה.
+7. **התווית "ממתין לסנכרון" נעלמת**, והנתונים מופיעים בקונסולת Firestore.
+8. ודא ש**לא נוצרו כפילויות** — מזהי המסמכים נוצרים בלקוח בדיוק בשביל זה.
 
 ---
 
@@ -152,4 +153,4 @@ curl -X POST "$BASE" -H "$AUTH" -H 'Content-Type: application/json' -d '{
 - **גבול היום** — היום נחתך בחצות מקומית לפי אזור הזמן של המכשיר. ארוחה ב-01:00
   שייכת ליום החדש.
 - **עלות** — כל הזנת טקסט חופשי היא קריאה אחת ל-Claude. הוספת מנה שמורה או סריקת
-  ברקוד לא עולות כלום.
+  ברקוד לא עולות כלום. Cloud Functions דורשות תוכנית Blaze כדי לצאת לאינטרנט.

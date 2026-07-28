@@ -4,135 +4,161 @@
 
 ---
 
-## מה צריך להתקין מראש
+## מה צריך
 
-| כלי | למה |
-|-----|-----|
+| כלי / חשבון | למה |
+|-------------|-----|
 | [Android Studio](https://developer.android.com/studio) (Ladybug ואילך) | בניית האפליקציה |
-| [Supabase CLI](https://supabase.com/docs/guides/cli) | הרצת מיגרציות ופריסת Edge Functions |
-| חשבון [Supabase](https://supabase.com) | מסד הנתונים והאימות |
-| חשבון [Google Cloud](https://console.cloud.google.com) | OAuth להתחברות |
+| Node.js 20 | הרצת ה-Firebase CLI |
+| חשבון [Firebase](https://console.firebase.google.com) | מסד הנתונים, האימות והפונקציות |
 | מפתח [Claude API](https://console.anthropic.com) | מנוע פענוח הטקסט |
 
----
-
-## שלב 1 — פרויקט Supabase והסכימה
-
-1. פתח פרויקט חדש ב-Supabase. שמור את **Project URL** ואת **anon key**
-   (Settings → API) — נצטרך אותם בשלב 4.
-2. הרץ את המיגרציות:
-
 ```bash
-supabase link --project-ref <PROJECT_REF>
-supabase db push
+npm install -g firebase-tools
+firebase login
 ```
 
-זה יוצר את הטבלאות (`families`, `profiles`, `family_invites`, `meal_entries`,
-`meal_entry_items`, `saved_meals`), את פונקציות המשפחה ואת מדיניות ה-RLS.
-
-> אם אתה מעדיף בלי CLI: הדבק את שלושת הקבצים שב-`supabase/migrations/` לפי הסדר
-> ב-SQL Editor בדשבורד.
+> **חשוב לדעת מראש:** Cloud Functions חוסמות קריאות לאינטרנט חיצוני בתוכנית החינמית
+> (Spark). כדי שהפונקציה תוכל לקרוא ל-Claude צריך לשדרג ל-**Blaze** (pay-as-you-go,
+> דורש כרטיס אשראי). השימוש בפועל של משפחה אחת עולה גרושים, אבל בלי זה הפענוח לא יעבוד.
 
 ---
 
-## שלב 2 — Google Sign-In
+## שלב 1 — פרויקט Firebase
 
-**ב-Google Cloud Console:**
+1. Firebase Console → **Add project**.
+2. **Build → Firestore Database → Create database** → בחר אזור
+   (מומלץ `eur3` או `europe-west1`) → התחל ב-Production mode.
+3. **Build → Authentication → Get started → Sign-in method → Google → Enable.**
+4. שדרג ל-**Blaze** (Settings → Usage and billing).
 
-1. APIs & Services → OAuth consent screen → הגדר אפליקציה (External, מספיק Testing).
-2. Credentials → Create Credentials → **OAuth client ID → Web application**.
-   שמור את ה-**Client ID** — זה ה-`GOOGLE_WEB_CLIENT_ID`.
-   ב-Authorized redirect URIs הוסף:
-   `https://<PROJECT_REF>.supabase.co/auth/v1/callback`
-3. Create Credentials → **OAuth client ID → Android**:
+חבר את התיקייה לפרויקט:
+
+```bash
+firebase use --add     # בחר את הפרויקט, תן לו alias בשם default
+```
+
+---
+
+## שלב 2 — האפליקציה ב-Firebase
+
+צריך לרשום **שתי אפליקציות אנדרואיד** — אחת לטלפון ואחת לשעון. שתיהן חולקות את
+אותו package name.
+
+1. Project settings → **Add app → Android**
    - Package name: `com.fitness.app`
-   - SHA-1: הרץ `./gradlew signingReport` וקח את ה-SHA1 של `debug`.
+   - SHA-1: הרץ בתיקיית הפרויקט `./gradlew signingReport` וקח את ה-SHA1 של `debug`
+2. הורד את **`google-services.json`** והעתק אותו לשני מקומות:
 
-**ב-Supabase:** Authentication → Providers → **Google** → הפעל, והדבק את
-ה-Client ID וה-Client Secret של ה-**Web** client.
+```
+app/google-services.json
+wear/google-services.json
+```
 
-> חשוב: האפליקציה שולחת ל-Supabase את ה-Client ID של ה-Web client, לא של ה-Android.
-> ה-Android client רק מאפשר ל-Google לזהות את החתימה של ה-APK.
+> הקובץ הזה ב-`.gitignore` בכוונה — הוא ספציפי לפרויקט שלך.
+> ה-SHA-1 הוא מה שמאפשר להתחברות עם Google לעבוד; בלעדיו היא תיכשל.
 
 ---
 
-## שלב 3 — פריסת ה-Edge Functions
+## שלב 3 — כללי האבטחה והאינדקסים
 
 ```bash
-# המפתח נשמר בצד שרת בלבד — הוא לעולם לא מגיע לאפליקציה
-supabase secrets set ANTHROPIC_API_KEY=sk-ant-...
-
-supabase functions deploy parse-meal
-supabase functions deploy export-xlsx
+firebase deploy --only firestore:rules,firestore:indexes
 ```
 
-הגדרות אופציונליות (יש ברירות מחדל):
+זה מפעיל את מודל ההרשאות: בני משפחה קוראים זה את היומן של זה, אבל רק הבעלים כותב,
+וקודי הזמנה לא קריאים לאף לקוח.
+
+---
+
+## שלב 4 — הפונקציות ומפתח Claude
 
 ```bash
-supabase secrets set CLAUDE_MODEL=claude-opus-5   # ברירת מחדל
-supabase secrets set CLAUDE_EFFORT=medium         # low | medium | high | xhigh | max
+cd functions
+npm install
+cd ..
+
+# המפתח נשמר ב-Secret Manager, לא בקוד ולא באפליקציה
+firebase functions:secrets:set ANTHROPIC_API_KEY
+# הדבק את המפתח כשהוא מבקש
+
+firebase deploy --only functions
 ```
 
-בדיקה מהירה שהפונקציה חיה:
+הפריסה יוצרת 5 פונקציות באזור `europe-west1`:
+`parseMeal`, `createFamily`, `createInvite`, `redeemInvite`, `exportXlsx`.
+
+> אם תשנה אזור — עדכן אותו גם ב-`FirebaseProvider.FUNCTIONS_REGION` וגם ב-`REGION`
+> שבקבצי הפונקציות, אחרת האפליקציה תקרא לכתובת שלא קיימת.
+
+**הגדרות אופציונליות:**
 
 ```bash
-curl -X POST 'https://<PROJECT_REF>.supabase.co/functions/v1/parse-meal' \
-  -H "Authorization: Bearer <ANON_KEY>" \
+firebase functions:config:set claude.model="claude-opus-5" claude.effort="medium"
+```
+
+---
+
+## שלב 5 — בדיקה שהמוח עובד ⭐
+
+זו הבדיקה הכי חשובה. הכי נוח דרך ה-Emulator:
+
+```bash
+cd functions && npm run build && cd ..
+firebase emulators:start --only functions
+```
+
+ואז בטרמינל אחר:
+
+```bash
+curl -X POST 'http://127.0.0.1:5001/<PROJECT_ID>/europe-west1/parseMeal' \
   -H 'Content-Type: application/json' \
-  -d '{"text":"2 ביצים וכוס חלב"}'
+  -d '{"data":{"text":"2 ביצים וכוס חלב"}}'
 ```
 
 תשובה תקינה נראית כך:
 
 ```json
-{"status":"parsed","items":[{"name":"ביצה","quantity":2,...}],
- "total_calories":276,"total_protein_g":20.6,"low_confidence":false}
+{"result":{"status":"parsed","items":[{"name":"ביצה","quantity":2,...}],
+ "total_calories":276,"total_protein_g":20.6,"low_confidence":false}}
 ```
+
+אם זה עובד — **הלב של המערכת עובד**, וכל השאר זה אריזה.
 
 ---
 
-## שלב 4 — הגדרת האפליקציה
+## שלב 6 — בנייה והרצה
 
-צור `local.properties` בשורש הפרויקט (הקובץ ב-`.gitignore`, לא נכנס ל-git):
+צור `local.properties` בשורש (רק נתיב ה-SDK, אין בו מפתחות):
 
 ```properties
 sdk.dir=/Users/<אתה>/Library/Android/sdk
-
-SUPABASE_URL=https://<PROJECT_REF>.supabase.co
-SUPABASE_ANON_KEY=<ANON_KEY>
-GOOGLE_WEB_CLIENT_ID=<WEB_CLIENT_ID>.apps.googleusercontent.com
 ```
-
-יש קובץ דוגמה: `local.properties.example`.
-
----
-
-## שלב 5 — בנייה והרצה
 
 ```bash
 ./gradlew :app:assembleDebug     # טלפון
 ./gradlew :wear:assembleDebug    # שעון
 ```
 
-או פשוט לפתוח את התיקייה ב-Android Studio ולבחור את ה-configuration `app`.
+או פשוט לפתוח את התיקייה ב-Android Studio ולבחור configuration `app`.
 
-**התקנה על השעון:** חבר את השעון (Wear OS → Developer options → ADB debugging /
-Debug over Wi-Fi), ואז `./gradlew :wear:installDebug`.
+**התקנה על השעון:** חבר את השעון (Wear OS → Developer options → ADB debugging),
+ואז `./gradlew :wear:installDebug`.
 
-**הוספת הווידג'ט:** בשעון — החלק שמאלה משעון הבית → **+** → בחר "מעקב תזונה".
-ל-Complication: לחיצה ארוכה על מסך השעון → Customize → בחר משבצת → "מעקב תזונה".
+**הוספת הווידג'ט:** בשעון — החלק שמאלה ממסך השעון → **+** → בחר "מעקב תזונה".
+ל-Complication: לחיצה ארוכה על מסך השעון → Customize → בחר משבצת.
 
 ---
 
-## שלב 6 — שימוש ראשון
+## שלב 7 — שימוש ראשון
 
 1. פתח את האפליקציה → **התחברות עם Google**.
-2. **צור משפחה** (או הזן קוד הזמנה אם מישהו כבר יצר).
-3. הגדרות → **יעדים יומיים** → קלוריות וחלבון → שמור.
-4. כפתור **+** → כתוב "אכלתי 2 ביצים ופרוסת לחם" → **חשב ערכים** → אשר.
+2. **צור משפחה** (או הזן קוד הזמנה).
+3. הגדרות → **יעדים יומיים** → שמור.
+4. כפתור **+** → "אכלתי 2 ביצים ופרוסת לחם" → **חשב ערכים** → אשר.
 
-**הזמנת בן משפחה:** הגדרות → הפק קוד הזמנה → שלח לו את הקוד → הוא נרשם עם Google
-ומזין אותו במסך ההצטרפות. הקוד תקף 7 ימים וחד-פעמי.
+**הזמנת בן משפחה:** הגדרות → הפק קוד הזמנה → שלח לו → הוא נרשם ומזין את הקוד.
+הקוד תקף 7 ימים וחד-פעמי.
 
 ---
 
@@ -140,12 +166,14 @@ Debug over Wi-Fi), ואז `./gradlew :wear:installDebug`.
 
 | תסמין | סיבה וטיפול |
 |-------|-------------|
-| ההתחברות נכשלת מיד | `GOOGLE_WEB_CLIENT_ID` שגוי, או שה-SHA-1 של ה-debug לא נרשם ב-Android client |
-| "שגיאה בפענוח הארוחה" | `ANTHROPIC_API_KEY` לא הוגדר. בדוק `supabase functions logs parse-meal` |
-| היומן ריק אחרי התחברות | לא הצטרפת למשפחה, או שה-RLS חוסם — ודא שהמיגרציות רצו |
-| הווידג'ט מציג 0 | הטלפון עדיין לא דחף נתונים. פתח את האפליקציה בטלפון פעם אחת |
-| `Unresolved reference` בבנייה | גרסת ספרייה זזה. עדכן ב-`gradle/libs.versions.toml` |
+| ההתחברות נכשלת מיד | ה-SHA-1 של `debug` לא נרשם ב-Firebase, או ש-`google-services.json` ישן — הורד מחדש אחרי הוספת ה-SHA |
+| `default_web_client_id` לא נמצא בבנייה | `google-services.json` חסר בתיקיית `app/` או `wear/` |
+| הפענוח נכשל | הפרויקט עדיין ב-Spark. שדרג ל-Blaze — בלי זה אין יציאה לאינטרנט מהפונקציה |
+| `NOT_FOUND` בקריאה לפונקציה | חוסר התאמה באזור בין האפליקציה לפריסה (שלב 4) |
+| `PERMISSION_DENIED` ב-Firestore | הכללים לא נפרסו (שלב 3), או שהמשתמש עדיין לא במשפחה |
+| הווידג'ט מציג 0 | הטלפון עדיין לא דחף נתונים — פתח את האפליקציה בטלפון פעם אחת |
+| `Unresolved reference` בבנייה | גרסת ספרייה זזה — עדכן ב-`gradle/libs.versions.toml` |
 
-> **הערה על גרסאות ספריות:** הגרסאות ב-`gradle/libs.versions.toml` נבחרו כתואמות
-> זו לזו, אך הקוד לא עבר קומפילציה בסביבה שבה נכתב (לא היה בה Android SDK).
-> אם Gradle מתלונן על סמל שלא נמצא — כמעט תמיד מדובר בהתאמת גרסה ב-catalog.
+> **הערה על גרסאות:** הגרסאות ב-`gradle/libs.versions.toml` נבחרו כתואמות זו לזו, אך
+> הקוד לא עבר קומפילציה בסביבה שבה נכתב (לא היה בה Android SDK). אם Gradle מתלונן על
+> סמל שלא נמצא — כמעט תמיד מדובר בהתאמת גרסה ב-catalog.

@@ -37,10 +37,8 @@ import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 enum class Range(val label: String, val days: Long) {
@@ -66,18 +64,6 @@ class ChartsViewModel(private val container: AppContainer) : ViewModel() {
 
     val goals: StateFlow<Pair<Int?, Int?>> = container.profiles.observeGoals(userId)
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null to null)
-
-    init {
-        // Charts read the local cache, so pull the window down first.
-        viewModelScope.launch {
-            combine(_range, _range) { r, _ -> r }.collect { range ->
-                val today = LocalDate.now()
-                runCatching {
-                    container.meals.refreshRange(userId, today.minusDays(range.days), today)
-                }
-            }
-        }
-    }
 
     fun setRange(range: Range) { _range.value = range }
 

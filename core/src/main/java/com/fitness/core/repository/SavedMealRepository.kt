@@ -1,106 +1,64 @@
 package com.fitness.core.repository
 
-import android.content.Context
-import com.fitness.core.local.FitnessDatabase
-import com.fitness.core.local.OutboxEntity
-import com.fitness.core.local.SavedMealEntity
-import com.fitness.core.model.ParsedItem
+import com.fitness.core.model.MealItem
 import com.fitness.core.model.SavedMeal
-import com.fitness.core.remote.RemoteDataSource
-import com.fitness.core.remote.SupabaseProvider
-import com.fitness.core.sync.DeleteSavedMealPayload
-import com.fitness.core.sync.SyncScheduler
-import com.fitness.core.sync.UpsertSavedMealPayload
+import com.fitness.core.remote.FirestoreDataSource
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOf
 import java.util.UUID
 
 /**
- * Saved meals — the one-tap list. A meal with isShared = true is visible to the
- * whole family (enforced by RLS, not here).
+ * Saved meals — the one-tap list. They live under the family document; a meal
+ * with isShared = true is visible to every member, enforced by the security
+ * rules rather than here.
  */
 class SavedMealRepository(
-    private val context: Context,
-    private val remote: RemoteDataSource = RemoteDataSource(),
-    private val db: FitnessDatabase = FitnessDatabase.get(context),
+    private val remote: FirestoreDataSource = FirestoreDataSource(),
 ) {
-    private val dao = db.savedMealDao()
-    private val outboxDao = db.outboxDao()
-    private val json = SupabaseProvider.json
 
-    fun observeAll(): Flow<List<SavedMealEntity>> = dao.observeAll()
+    fun observeAll(familyId: String?, uid: String): Flow<List<SavedMeal>> =
+        if (familyId == null) flowOf(emptyList())
+        else remote.observeSavedMeals(familyId, uid)
 
-    suspend fun findByBarcode(barcode: String): SavedMealEntity? = dao.findByBarcode(barcode)
+    suspend fun get(familyId: String, id: String): SavedMeal? = remote.savedMeal(familyId, id)
 
-    suspend fun get(id: String): SavedMealEntity? = dao.get(id)
+    suspend fun findByBarcode(familyId: String, barcode: String): SavedMeal? =
+        remote.findSavedMealByBarcode(familyId, barcode)
 
-    suspend fun save(
+    fun save(
+        familyId: String,
         ownerId: String,
-        familyId: String?,
         name: String,
         calories: Int,
         proteinG: Double,
         isShared: Boolean,
         defaultQuantity: Double? = null,
         defaultUnit: String? = null,
-        id: String = UUID.randomUUID().toString(),
         barcode: String? = null,
+        id: String = UUID.randomUUID().toString(),
     ): String {
-        val meal = SavedMeal(
-            id = id,
-            ownerId = ownerId,
-            // A meal can only be shared into a family the user actually belongs to.
-            familyId = familyId,
-            name = name,
-            isShared = isShared && familyId != null,
-            calories = calories,
-            proteinG = proteinG,
-            defaultQuantity = defaultQuantity,
-            defaultUnit = defaultUnit,
+        remote.upsertSavedMeal(
+            familyId,
+            SavedMeal(
+                id = id,
+                ownerId = ownerId,
+                name = name,
+                isShared = isShared,
+                calories = calories,
+                proteinG = proteinG,
+                defaultQuantity = defaultQuantity,
+                defaultUnit = defaultUnit,
+                barcode = barcode,
+            ),
         )
-        dao.upsert(meal.toEntity(barcode))
-        enqueue(OutboxEntity.OP_UPSERT_SAVED_MEAL, json.encodeToString(UpsertSavedMealPayload(meal)))
         return id
     }
 
-    suspend fun delete(id: String) {
-        dao.delete(id)
-        enqueue(OutboxEntity.OP_DELETE_SAVED_MEAL, json.encodeToString(DeleteSavedMealPayload(id)))
-    }
-
-    suspend fun refresh() {
-        val meals = remote.savedMeals()
-        dao.clear()
-        dao.upsertAll(meals.map { it.toEntity(null) })
-    }
-
-    private suspend fun enqueue(operation: String, payload: String) {
-        outboxDao.enqueue(
-            OutboxEntity(
-                id = UUID.randomUUID().toString(),
-                operation = operation,
-                payload = payload,
-                createdAtMillis = System.currentTimeMillis(),
-            )
-        )
-        SyncScheduler.requestSync(context)
-    }
+    fun delete(familyId: String, id: String) = remote.deleteSavedMeal(familyId, id)
 }
 
-fun SavedMeal.toEntity(barcode: String?) = SavedMealEntity(
-    id = id,
-    ownerId = ownerId,
-    familyId = familyId,
-    name = name,
-    isShared = isShared,
-    calories = calories,
-    proteinG = proteinG,
-    defaultQuantity = defaultQuantity,
-    defaultUnit = defaultUnit,
-    barcode = barcode,
-)
-
 /** A saved meal added to the log becomes a single-item breakdown. */
-fun SavedMealEntity.toParsedItem() = ParsedItem(
+fun SavedMeal.toMealItem() = MealItem(
     name = name,
     quantity = defaultQuantity ?: 1.0,
     unit = defaultUnit ?: "מנה",

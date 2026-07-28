@@ -60,7 +60,7 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
 
     fun load() {
         viewModelScope.launch {
-            val profile = container.profiles.refresh(userId) ?: container.profiles.get(userId)
+            val profile = container.profiles.get(userId)
             _state.update {
                 it.copy(
                     calorieGoal = profile?.dailyCalorieGoal?.toString() ?: "",
@@ -105,8 +105,10 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
             runCatching {
                 val today = LocalDate.now()
                 val bytes = container.remote.exportXlsx(
-                    fromIso = DateTimes.startOfDayIso(today.minusDays(days)),
-                    toIso = DateTimes.endOfDayIso(today),
+                    fromMillis = DateTimes.toEpochMillis(
+                        DateTimes.startOfDayIso(today.minusDays(days))
+                    ),
+                    toMillis = DateTimes.toEpochMillis(DateTimes.endOfDayIso(today)),
                     timeZone = ZoneId.systemDefault().id,
                 )
                 val dir = File(context.cacheDir, "exports").apply { mkdirs() }
@@ -134,10 +136,8 @@ class SettingsViewModel(private val container: AppContainer) : ViewModel() {
     }
 
     fun signOut(onDone: () -> Unit) {
-        viewModelScope.launch {
-            runCatching { container.remote.signOut() }
-            onDone()
-        }
+        container.remote.signOut()
+        onDone()
     }
 
     companion object {

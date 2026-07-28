@@ -23,7 +23,7 @@
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
 
-            <!-- Family invite deep link: https://<project>.supabase.co/join?code=XXXX -->
+            <!-- Family invite deep link: fitness://join?code=XXXX -->
             <intent-filter android:autoVerify="false">
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />

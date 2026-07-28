@@ -40,63 +40,14 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
-import androidx.lifecycle.ViewModel
-import androidx.lifecycle.ViewModelProvider
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
-import androidx.lifecycle.viewModelScope
-import androidx.lifecycle.viewmodel.initializer
-import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fitness.app.feature.today.formatGrams
-import com.fitness.core.AppContainer
-import com.fitness.core.local.SavedMealEntity
-import com.fitness.core.repository.toParsedItem
-import com.fitness.core.util.DateTimes
+import com.fitness.core.model.SavedMeal
 import com.google.mlkit.vision.barcode.common.Barcode
 import com.google.mlkit.vision.codescanner.GmsBarcodeScannerOptions
 import com.google.mlkit.vision.codescanner.GmsBarcodeScanning
 import com.google.zxing.BarcodeFormat
 import com.google.zxing.qrcode.QRCodeWriter
-import kotlinx.coroutines.flow.SharingStarted
-import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.stateIn
-import kotlinx.coroutines.launch
-
-class SavedMealsViewModel(private val container: AppContainer) : ViewModel() {
-
-    val meals: StateFlow<List<SavedMealEntity>> = container.savedMeals.observeAll()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-
-    init {
-        viewModelScope.launch { runCatching { container.savedMeals.refresh() } }
-    }
-
-    fun delete(id: String) = viewModelScope.launch { container.savedMeals.delete(id) }
-
-    /** Logs a saved meal straight to today, no AI call and no extra screen. */
-    fun quickAdd(meal: SavedMealEntity, onDone: () -> Unit) {
-        val userId = container.currentUserId ?: return
-        viewModelScope.launch {
-            container.meals.saveEntry(
-                userId = userId,
-                eatenAtIso = DateTimes.nowIso(),
-                rawText = meal.name,
-                items = listOf(meal.toParsedItem()),
-                source = "saved",
-            )
-            onDone()
-        }
-    }
-
-    fun findByBarcode(value: String, onFound: (SavedMealEntity?) -> Unit) {
-        viewModelScope.launch { onFound(container.savedMeals.findByBarcode(value)) }
-    }
-
-    companion object {
-        fun factory(container: AppContainer): ViewModelProvider.Factory = viewModelFactory {
-            initializer { SavedMealsViewModel(container) }
-        }
-    }
-}
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -106,7 +57,7 @@ fun SavedMealsScreen(
 ) {
     val meals by viewModel.meals.collectAsStateWithLifecycle()
     val context = LocalContext.current
-    var qrForMeal by remember { mutableStateOf<SavedMealEntity?>(null) }
+    var qrForMeal by remember { mutableStateOf<SavedMeal?>(null) }
     var message by remember { mutableStateOf<String?>(null) }
 
     Scaffold(
@@ -180,7 +131,7 @@ fun SavedMealsScreen(
 
 @Composable
 private fun SavedMealRow(
-    meal: SavedMealEntity,
+    meal: SavedMeal,
     onAdd: () -> Unit,
     onDelete: () -> Unit,
     onShowQr: () -> Unit,
@@ -224,7 +175,7 @@ private fun SavedMealRow(
 }
 
 @Composable
-private fun QrDialog(meal: SavedMealEntity, onDismiss: () -> Unit) {
+private fun QrDialog(meal: SavedMeal, onDismiss: () -> Unit) {
     // The QR encodes the saved meal's id, so scanning it finds the row locally.
     val bitmap = remember(meal.id) { generateQr(meal.barcode ?: meal.id) }
 

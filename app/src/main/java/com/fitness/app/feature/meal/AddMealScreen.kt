@@ -45,7 +45,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.fitness.app.feature.today.formatGrams
-import com.fitness.core.model.ParsedItem
+import com.fitness.core.model.MealItem
 import java.time.Instant
 import java.time.LocalDateTime
 import java.time.ZoneId
@@ -275,8 +275,8 @@ private fun PreviewStage(
 
 @Composable
 private fun EditableItemRow(
-    item: ParsedItem,
-    onChange: (ParsedItem) -> Unit,
+    item: MealItem,
+    onChange: (MealItem) -> Unit,
     onRemove: () -> Unit,
 ) {
     Card(

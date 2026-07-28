@@ -25,7 +25,6 @@ import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Text
 import androidx.compose.material3.TopAppBar
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -40,7 +39,7 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fitness.app.ui.components.ProgressRing
 import com.fitness.core.AppContainer
-import com.fitness.core.local.MealEntryEntity
+import com.fitness.core.model.MealEntry
 import com.fitness.core.model.DailySummary
 import com.fitness.core.sync.WearSync
 import com.fitness.core.util.DateTimes
@@ -68,7 +67,7 @@ class TodayViewModel(
     val summary: StateFlow<DailySummary> = _date
         .flatMapLatest { day ->
             container.meals.observeDailySummary(
-                userId = userId,
+                uid = userId,
                 date = day,
                 goals = container.profiles.observeGoals(userId),
             )
@@ -80,12 +79,12 @@ class TodayViewModel(
         )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    val entries: StateFlow<List<MealEntryEntity>> = _date
+    val entries: StateFlow<List<MealEntry>> = _date
         .flatMapLatest { day -> container.meals.observeDay(userId, day) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        refresh()
+        // No refresh call: Firestore snapshot listeners keep these flows live.
         // Keep the watch tile in step with whatever the phone is showing.
         viewModelScope.launch {
             summary.collect { current ->
@@ -101,17 +100,6 @@ class TodayViewModel(
     fun nextDay() {
         // Logging into the future isn't meaningful; stop at today.
         if (_date.value.isBefore(LocalDate.now())) _date.value = _date.value.plusDays(1)
-    }
-
-    fun refresh() {
-        if (userId.isEmpty()) return
-        viewModelScope.launch {
-            runCatching {
-                container.profiles.refresh(userId)
-                container.meals.refreshRange(userId, _date.value.minusDays(7), _date.value)
-                container.savedMeals.refresh()
-            }
-        }
     }
 
     companion object {
@@ -135,8 +123,6 @@ fun TodayScreen(
     val summary by viewModel.summary.collectAsStateWithLifecycle()
     val entries by viewModel.entries.collectAsStateWithLifecycle()
     val date by viewModel.date.collectAsStateWithLifecycle()
-
-    LaunchedEffect(date) { viewModel.refresh() }
 
     Scaffold(
         topBar = {
@@ -260,7 +246,7 @@ private fun SummaryCard(summary: DailySummary) {
 }
 
 @Composable
-private fun MealRow(entry: MealEntryEntity, onClick: () -> Unit) {
+private fun MealRow(entry: MealEntry, onClick: () -> Unit) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
@@ -287,7 +273,7 @@ private fun MealRow(entry: MealEntryEntity, onClick: () -> Unit) {
             style = MaterialTheme.typography.bodyLarge,
             modifier = Modifier.padding(top = 2.dp),
         )
-        if (entry.pendingSync) {
+        if (entry.pendingWrite) {
             Text(
                 text = "ממתין לסנכרון",
                 style = MaterialTheme.typography.labelSmall,

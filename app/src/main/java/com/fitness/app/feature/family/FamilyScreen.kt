@@ -61,7 +61,8 @@ class FamilyViewModel(private val container: AppContainer) : ViewModel() {
         viewModelScope.launch {
             runCatching { block() }
                 .onSuccess {
-                    container.currentUserId?.let { container.profiles.refresh(it) }
+                    // The Cloud Function wrote familyId; the profile listener
+                    // picks it up on its own.
                     _state.update { it.copy(loading = false) }
                     onDone()
                 }

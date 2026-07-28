@@ -10,11 +10,11 @@
 |------|-------|
 | מנוע חישוב תזונה | **Claude API** — פענוח טקסט חופשי בעברית → JSON מובנה |
 | פלטפורמה | **אנדרואיד נייטיב (Kotlin + Jetpack Compose)** + **Wear OS** |
-| אחסון וסנכרון | **Supabase** (Postgres + Auth + Row Level Security + Edge Functions) |
+| אחסון וסנכרון | **Firebase** (Firestore + Authentication + Cloud Functions) |
 | ערכים נמדדים | קלוריות + חלבון (מבנה מוכן להרחבה) |
 | משתמשים | משפחה סגורה, יעדים לכל אחד, ספריית מנות משותפת |
 | אימות והצטרפות | Google Sign-In + קוד/קישור הזמנה למשפחה |
-| מצב לא-מקוון | היברידי — צפייה ומנות שמורות אופליין, פענוח AI אונליין + סנכרון בתור |
+| מצב לא-מקוון | מובנה ב-Firestore — צפייה ומנות שמורות אופליין, פענוח AI אונליין |
 
 ## פיצ'רים מרכזיים
 
@@ -30,12 +30,13 @@
 ## מבנה הפרויקט
 
 ```
-supabase/
-  migrations/          סכימה, פונקציות משפחה/הזמנות, מדיניות RLS
-  functions/
-    parse-meal/        טקסט חופשי -> Claude -> JSON מובנה (+ בדיקות)
-    export-xlsx/       ייצוא לאקסל לפי טווח תאריכים
-core/                  מודול משותף: Room, תור סנכרון, Supabase, ריפוזיטוריז
+functions/src/         Cloud Functions (TypeScript)
+  parseMeal.ts         טקסט חופשי -> Claude -> JSON מובנה
+  normalize.ts         נרמול וחישוב-מחדש של סכומים (+ בדיקות יחידה)
+  family.ts            הקמת משפחה, הנפקת ומימוש קודי הזמנה
+  exportXlsx.ts        ייצוא לאקסל לפי טווח תאריכים
+firestore/             כללי אבטחה ואינדקסים
+core/                  מודול משותף: Firestore, ריפוזיטוריז, סנכרון לשעון
 app/                   אפליקציית הטלפון (Kotlin + Compose, RTL)
 wear/                  Wear OS: Tile, Complication, הזנה קולית
 docs/                  איפיון, הגדרה, בדיקות
@@ -46,7 +47,6 @@ docs/                  איפיון, הגדרה, בדיקות
 - **[מדריך הגדרה](docs/SETUP.md)** — מהאפס עד אפליקציה עובדת
 - **[מדריך בדיקה](docs/TESTING.md)** — תסריטי בדיקה מקצה לקצה
 - [איפיון ארכיטקטורה מלא](docs/ARCHITECTURE.md)
-- [הקמת Supabase](supabase/README.md)
 
 ## סטטוס
 

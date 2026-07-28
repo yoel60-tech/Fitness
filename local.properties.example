@@ -1,6 +1,5 @@
-# Copy to local.properties and fill in. local.properties is git-ignored.
+# Copy to local.properties and set your SDK path. local.properties is git-ignored.
+#
+# There are no API keys here: Firebase config comes from google-services.json,
+# and the Claude key lives in Cloud Secret Manager, never in the app.
 sdk.dir=/path/to/Android/sdk
-
-SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
-SUPABASE_ANON_KEY=YOUR-ANON-KEY
-GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com

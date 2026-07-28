@@ -11,3 +11,6 @@ captures/
 *.aab
 *.keystore
 node_modules/
+
+# Firebase project config — download yours from the console
+google-services.json
