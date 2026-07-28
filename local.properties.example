@@ -1,0 +1,6 @@
+# Copy to local.properties and fill in. local.properties is git-ignored.
+sdk.dir=/path/to/Android/sdk
+
+SUPABASE_URL=https://YOUR-PROJECT-REF.supabase.co
+SUPABASE_ANON_KEY=YOUR-ANON-KEY
+GOOGLE_WEB_CLIENT_ID=YOUR-WEB-CLIENT-ID.apps.googleusercontent.com
