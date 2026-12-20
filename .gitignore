@@ -10,6 +10,7 @@ captures/
 *.apk
 *.aab
 *.keystore
+!debug.keystore
 node_modules/
 
 # Firebase project config — download yours from the console

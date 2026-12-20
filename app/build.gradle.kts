@@ -14,8 +14,20 @@ android {
         applicationId = "com.fitness.app"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
+        // CI passes its run number so each build is newer than the last.
+        versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
         versionName = "0.1.0"
+    }
+
+    // Fixed debug key (public, password "android") so every CI build is signed the same
+    // way and a new APK installs over the previous one.
+    signingConfigs {
+        getByName("debug") {
+            storeFile = rootProject.file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {
