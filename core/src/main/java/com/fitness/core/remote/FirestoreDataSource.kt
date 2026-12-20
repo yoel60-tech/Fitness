@@ -101,7 +101,7 @@ class FirestoreDataSource(
                         snapshot?.documents?.map { doc ->
                             // hasPendingWrites is how the UI knows a row hasn't
                             // reached the server yet.
-                            doc.toMealEntry(snapshot.metadata.hasPendingWrites)
+                            doc.toMealEntry(snapshot.metadata.hasPendingWrites())
                         }.orEmpty()
                     )
                 }
@@ -199,27 +199,27 @@ class FirestoreDataSource(
             "text" to text,
             "history" to history.map { mapOf("role" to it.role, "content" to it.content) },
         )
-        val raw = functions.getHttpsCallable("parseMeal").call(payload).await().data
+        val raw = functions.getHttpsCallable("parseMeal").call(payload).await().getData()
         return (raw as? Map<*, *>)?.toParseResult()
             ?: error("parseMeal returned an unexpected shape")
     }
 
     suspend fun createFamily(name: String): String {
         val raw = functions.getHttpsCallable("createFamily")
-            .call(mapOf("name" to name)).await().data
+            .call(mapOf("name" to name)).await().getData()
         return (raw as? Map<*, *>)?.get("familyId") as? String
             ?: error("createFamily returned no familyId")
     }
 
     suspend fun createInvite(): String {
-        val raw = functions.getHttpsCallable("createInvite").call().await().data
+        val raw = functions.getHttpsCallable("createInvite").call().await().getData()
         return (raw as? Map<*, *>)?.get("code") as? String
             ?: error("createInvite returned no code")
     }
 
     suspend fun redeemInvite(code: String): String {
         val raw = functions.getHttpsCallable("redeemInvite")
-            .call(mapOf("code" to code)).await().data
+            .call(mapOf("code" to code)).await().getData()
         return (raw as? Map<*, *>)?.get("familyId") as? String
             ?: error("redeemInvite returned no familyId")
     }
@@ -232,7 +232,7 @@ class FirestoreDataSource(
                 "toMillis" to toMillis,
                 "timeZone" to timeZone,
             )
-        ).await().data
+        ).await().getData()
         val base64 = (raw as? Map<*, *>)?.get("base64") as? String
             ?: error("exportXlsx returned no file")
         return android.util.Base64.decode(base64, android.util.Base64.DEFAULT)

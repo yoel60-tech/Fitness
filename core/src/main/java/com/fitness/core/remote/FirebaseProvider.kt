@@ -3,6 +3,7 @@ package com.fitness.core.remote
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.auth.ktx.auth
 import com.google.firebase.firestore.FirebaseFirestore
+import com.google.firebase.firestore.FirebaseFirestoreSettings
 import com.google.firebase.firestore.PersistentCacheSettings
 import com.google.firebase.firestore.firestoreSettings
 import com.google.firebase.firestore.ktx.firestore
@@ -28,7 +29,7 @@ object FirebaseProvider {
             firestoreSettings = firestoreSettings {
                 setLocalCacheSettings(
                     PersistentCacheSettings.newBuilder()
-                        .setSizeBytes(PersistentCacheSettings.CACHE_SIZE_UNLIMITED)
+                        .setSizeBytes(FirebaseFirestoreSettings.CACHE_SIZE_UNLIMITED)
                         .build()
                 )
             }
