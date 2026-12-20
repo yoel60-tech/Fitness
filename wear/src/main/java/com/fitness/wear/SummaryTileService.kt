@@ -15,7 +15,6 @@ import androidx.wear.protolayout.material.layouts.EdgeContentLayout
 import androidx.wear.tiles.RequestBuilders
 import androidx.wear.tiles.TileBuilders
 import androidx.wear.tiles.TileService
-import androidx.wear.tiles.getUpdater
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 
@@ -132,7 +131,7 @@ class SummaryTileService : TileService() {
 
     companion object {
         fun requestUpdate(context: Context) {
-            getUpdater(context).requestUpdate(SummaryTileService::class.java)
+            TileService.getUpdater(context).requestUpdate(SummaryTileService::class.java)
         }
     }
 }
