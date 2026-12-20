@@ -19,7 +19,7 @@ fi
 
 # The Firebase app id for com.fitness.app, from app/google-services.json.
 APP_ID="1:634204552228:android:82b87f53e7b3a6bb8eecb1"
-test -n "$TESTERS" || { echo "Set TESTERS to a comma-separated list of approved testers" >&2; exit 1; }
+test -n "${TESTERS:-}" || { echo "Set TESTERS to a comma-separated list of approved testers" >&2; exit 1; }
 APK="app/build/outputs/apk/debug/app-debug.apk"
 
 cd "$(dirname "$0")/.."
