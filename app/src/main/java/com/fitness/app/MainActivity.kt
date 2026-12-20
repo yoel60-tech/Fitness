@@ -28,6 +28,7 @@ import com.fitness.app.feature.saved.SavedMealsScreen
 import com.fitness.app.feature.saved.SavedMealsViewModel
 import com.fitness.app.feature.settings.SettingsScreen
 import com.fitness.app.feature.settings.SettingsViewModel
+import com.fitness.app.feature.terms.TermsScreen
 import com.fitness.app.feature.today.TodayScreen
 import com.fitness.app.feature.today.TodayViewModel
 import com.fitness.app.ui.theme.FitnessTheme
@@ -42,6 +43,7 @@ object Routes {
     const val SAVED = "saved"
     const val CHARTS = "charts"
     const val SETTINGS = "settings"
+    const val TERMS = "terms"
 
     fun editMeal(entryId: String) = "meal/$entryId"
 }
@@ -74,6 +76,7 @@ private fun FitnessNavHost(container: AppContainer) {
         composable(Routes.AUTH) {
             AuthScreen(
                 viewModel = viewModel<AuthViewModel>(),
+                onOpenTerms = { navController.navigate(Routes.TERMS) },
                 onSignedIn = {
                     navController.navigate(Routes.FAMILY) {
                         popUpTo(Routes.AUTH) { inclusive = true }
@@ -154,10 +157,15 @@ private fun FitnessNavHost(container: AppContainer) {
             )
         }
 
+        composable(Routes.TERMS) {
+            TermsScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(Routes.SETTINGS) {
             SettingsScreen(
                 viewModel = viewModel(factory = SettingsViewModel.factory(container)),
                 onBack = { navController.popBackStack() },
+                onOpenTerms = { navController.navigate(Routes.TERMS) },
                 onSignedOut = {
                     navController.navigate(Routes.AUTH) {
                         popUpTo(0) { inclusive = true }

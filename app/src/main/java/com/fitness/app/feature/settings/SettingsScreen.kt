@@ -161,6 +161,7 @@ data class SettingsState(
 fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
+    onOpenTerms: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -266,6 +267,13 @@ fun SettingsScreen(
                     )
                 }
             }
+
+            OutlinedButton(
+                onClick = onOpenTerms,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 8.dp),
+            ) { Text("תנאי שימוש ומדיניות פרטיות") }
 
             OutlinedButton(
                 onClick = { viewModel.signOut(onSignedOut) },

@@ -3,14 +3,20 @@ package com.fitness.app.feature.auth
 import android.content.Context
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Button
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.platform.LocalContext
@@ -97,10 +103,13 @@ data class AuthState(
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
+    onOpenTerms: () -> Unit,
     onSignedIn: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
     val context = LocalContext.current
+    // Signing in with Google also creates the account, so the terms are approved first.
+    var acceptedTerms by rememberSaveable { mutableStateOf(false) }
 
     Column(
         modifier = Modifier
@@ -124,7 +133,20 @@ fun AuthScreen(
         if (state.loading) {
             CircularProgressIndicator()
         } else {
-            Button(onClick = { viewModel.signIn(context, onSignedIn) }) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it })
+                Text(
+                    text = "קראתי ואני מאשר את תנאי השימוש ומדיניות הפרטיות",
+                    style = MaterialTheme.typography.bodySmall,
+                )
+            }
+            TextButton(onClick = onOpenTerms) {
+                Text("קריאת תנאי השימוש ומדיניות הפרטיות")
+            }
+            Button(
+                onClick = { viewModel.signIn(context, onSignedIn) },
+                enabled = acceptedTerms,
+            ) {
                 Text("התחברות עם Google")
             }
         }
