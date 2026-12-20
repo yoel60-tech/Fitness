@@ -4,7 +4,7 @@ name: Android app
 # so they can be downloaded straight to a device (signed in to GitHub, since the repo is private).
 on:
   push:
-    branches: [claude/nutrition-system-architecture-meoadh]
+    branches: [claude/nutrition-system-architecture-meoadh, claude/quirky-pasteur-yuq07n]
     paths:
       - "app/**"
       - "wear/**"

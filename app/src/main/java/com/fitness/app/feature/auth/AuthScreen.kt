@@ -1,5 +1,14 @@
 package com.fitness.app.feature.auth
 
+import android.content.Context
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -52,6 +61,43 @@ class AuthViewModel(
 
     private val _state = MutableStateFlow(AuthState())
     val state: StateFlow<AuthState> = _state.asStateFlow()
+
+    /** Google sign-in through Credential Manager; the person cards still work without it. */
+    fun signInWithGoogle(context: Context, onSuccess: () -> Unit) {
+        val webClientId = context.resources
+            .getIdentifier("default_web_client_id", "string", context.packageName)
+            .takeIf { it != 0 }
+            ?.let { context.getString(it) }
+        if (webClientId == null) {
+            _state.value = AuthState(error = "החיבור לגוגל עדיין לא הוגדר. אפשר להמשיך עם בחירת השם.")
+            return
+        }
+        _state.value = AuthState(loading = true)
+        viewModelScope.launch {
+            runCatching {
+                val request = GetCredentialRequest.Builder()
+                    .addCredentialOption(GetSignInWithGoogleOption.Builder(webClientId).build())
+                    .build()
+                val credential = CredentialManager.create(context)
+                    .getCredential(context, request).credential
+                check(
+                    credential is CustomCredential &&
+                        credential.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL,
+                )
+                val google = GoogleIdTokenCredential.createFrom(credential.data)
+                remote.signInWithGoogle(google.idToken, google.displayName)
+            }.onSuccess {
+                _state.value = AuthState()
+                onSuccess()
+            }.onFailure { e ->
+                _state.value = if (e is GetCredentialCancellationException) {
+                    AuthState()
+                } else {
+                    AuthState(error = "ההתחברות עם גוגל נכשלה. בדוק חיבור לאינטרנט ונסה שוב.")
+                }
+            }
+        }
+    }
 
     fun signInAs(displayName: String, onSuccess: () -> Unit) {
         _state.value = AuthState(loading = true)
@@ -139,6 +185,15 @@ fun AuthScreen(
                 )
             }
         }
+
+        val context = LocalContext.current
+        OutlinedButton(
+            onClick = { viewModel.signInWithGoogle(context) { onSignedIn() } },
+            enabled = !state.loading,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(top = Space.x6),
+        ) { Text("התחברות עם Google") }
 
         state.error?.let { message ->
             FitnessCard(

@@ -65,6 +65,35 @@ class FirestoreDataSource(
         return uid
     }
 
+    /**
+     * Google sign-in. An anonymous session is upgraded in place (same uid), so
+     * meals already saved on this device stay with the account. If the Google
+     * account was already used on another device, we sign in to it instead.
+     */
+    suspend fun signInWithGoogle(idToken: String, googleName: String?): String {
+        val auth = FirebaseProvider.auth
+        val credential = com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null)
+        val current = auth.currentUser
+        val user = if (current != null && current.isAnonymous) {
+            try {
+                current.linkWithCredential(credential).await().user
+            } catch (e: com.google.firebase.auth.FirebaseAuthUserCollisionException) {
+                auth.signInWithCredential(credential).await().user
+            }
+        } else {
+            auth.signInWithCredential(credential).await().user
+        } ?: error("Google sign-in returned no user")
+
+        val ref = firestore.collection("users").document(user.uid)
+        if (ref.get().await().getString("displayName").isNullOrBlank()) {
+            ref.set(
+                mapOf("displayName" to (googleName ?: user.displayName ?: "")),
+                SetOptions.merge(),
+            ).await()
+        }
+        return user.uid
+    }
+
     fun signOut() = FirebaseProvider.auth.signOut()
 
     // ---- profile ----
