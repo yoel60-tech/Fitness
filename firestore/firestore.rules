@@ -1,7 +1,9 @@
 rules_version = '2';
 
 // Access model: everyone in a family can READ each other's log (the family
-// agreed privacy isn't a concern here), but only the owner can WRITE.
+// agreed privacy isn't a concern here), and only the owner can WRITE their own
+// log. Saved meals and items are the exception: they are one shared household
+// list that any member may add to, edit, or delete.
 // Family membership changes go through Cloud Functions, which use the Admin
 // SDK and bypass these rules — clients can never move themselves into a family.
 
@@ -32,7 +34,12 @@ service cloud.firestore {
     }
 
     match /users/{uid} {
-      allow read: if isSelf(uid) || sameFamily(uid);
+      allow get: if isSelf(uid) || sameFamily(uid);
+      // The app queries users by familyId. Rules evaluate potential query
+      // results, so this check uses the candidate document's field.
+      allow list: if isSelf(uid) || (signedIn()
+        && myFamilyId() != null
+        && resource.data.familyId == myFamilyId());
       allow create: if isSelf(uid);
       // familyId is set by Cloud Functions only — a client must not grant
       // itself membership by writing this field.
@@ -45,6 +52,68 @@ service cloud.firestore {
         allow read: if isSelf(uid) || sameFamily(uid);
         allow write: if isSelf(uid);
       }
+
+      // What the calorie/protein goal was on a given date. Read by the family
+      // so the comparison chart can score each member against their own goal
+      // as it stood, rather than against whatever it happens to be today.
+      match /goalHistory/{effectiveFrom} {
+        allow read: if isSelf(uid) || sameFamily(uid);
+        allow write: if isSelf(uid);
+      }
+
+      // Weekly body measurements, keyed by the Friday they belong to.
+      //
+      // Deliberately NOT family-readable, unlike entries and goalHistory. The
+      // household agreed a calorie log is not private; a waist measurement is
+      // a different category of fact, and nothing in the app needs to read
+      // someone else's — the BMR estimate is per-user and the comparison chart
+      // only ever plots calories. Add `|| sameFamily(uid)` here if that ever
+      // changes; nothing else would have to move.
+      match /measurements/{date} {
+        allow read: if isSelf(uid);
+        allow write: if isSelf(uid);
+      }
+
+      match /workouts/{workoutId} {
+        allow read: if isSelf(uid) || sameFamily(uid);
+        allow create, update: if isSelf(uid)
+          && request.resource.data.id == workoutId
+          && request.resource.data.name is string
+          && request.resource.data.startedAt is number
+          && request.resource.data.date is string
+          && request.resource.data.exercises is list
+          && request.resource.data.exerciseIds is list;
+        allow delete: if isSelf(uid);
+      }
+      match /strengthExercises/{exerciseId} {
+        allow read: if isSelf(uid) || sameFamily(uid);
+        allow create, update: if isSelf(uid)
+          && request.resource.data.id == exerciseId
+          && request.resource.data.name is string
+          && request.resource.data.restSeconds is int
+          && request.resource.data.restSeconds >= 0
+          && request.resource.data.restSeconds <= 1800;
+        allow delete: if isSelf(uid);
+      }
+      match /workoutPlans/{planId} {
+        allow read: if isSelf(uid) || sameFamily(uid);
+        allow create, update: if isSelf(uid)
+          && request.resource.data.id == planId
+          && request.resource.data.name is string
+          && request.resource.data.exercises is list;
+        allow delete: if isSelf(uid);
+      }
+
+      // Days marked as a treat day, keyed by the date itself.
+      //
+      // Owner-only, like measurements: choosing to spend a week's treat day is
+      // a decision about your own week, and nothing in the app reads someone
+      // else's. Rules are not inherited by a subcollection that has no match
+      // block of its own, so without this every write here would be denied.
+      match /treatDays/{date} {
+        allow read: if isSelf(uid);
+        allow write: if isSelf(uid);
+      }
     }
 
     match /families/{familyId} {
@@ -54,17 +123,33 @@ service cloud.firestore {
 
       match /savedMeals/{mealId} {
         // Visible if it's yours, or if it was shared with the family.
-        allow read: if signedIn()
-          && myFamilyId() == familyId
-          && (resource.data.ownerId == request.auth.uid || resource.data.isShared == true);
+        allow read: if signedIn() && myFamilyId() == familyId;
 
         allow create: if signedIn()
           && myFamilyId() == familyId
           && request.resource.data.ownerId == request.auth.uid;
 
-        allow update, delete: if signedIn()
+        // Any member may edit or delete. The family-share toggle is gone —
+        // the saved list is one shared household list, so locking rows to
+        // whoever happened to type them first only meant the other person
+        // could not clean up.
+        allow update, delete: if signedIn() && myFamilyId() == familyId;
+      }
+
+      match /savedItems/{itemId} {
+        // Same rules as savedMeals — ingredient-level items follow the same
+        // owner/shared visibility.
+        allow read: if signedIn() && myFamilyId() == familyId;
+
+        allow create: if signedIn()
           && myFamilyId() == familyId
-          && resource.data.ownerId == request.auth.uid;
+          && request.resource.data.ownerId == request.auth.uid;
+
+        // Any member may edit or delete. The family-share toggle is gone —
+        // the saved list is one shared household list, so locking rows to
+        // whoever happened to type them first only meant the other person
+        // could not clean up.
+        allow update, delete: if signedIn() && myFamilyId() == familyId;
       }
     }
 

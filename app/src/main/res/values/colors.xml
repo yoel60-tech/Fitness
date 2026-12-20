@@ -1,4 +1,20 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <color name="ic_launcher_background">#2E7D5B</color>
+    <color name="ic_launcher_background">#0E6B48</color>
+    <!-- Matches colorScheme.surface (light). values-night overrides it. -->
+    <color name="window_background">#F6F9F6</color>
+
+    <!--
+      Home-screen widget. These duplicate the Compose design tokens because
+      RemoteViews can't read them; values-night carries the dark pair for each.
+    -->
+    <color name="widget_surface">#FFFFFF</color>
+    <color name="widget_outline">#D6DEDA</color>
+    <color name="widget_on_surface">#131A17</color>
+    <color name="widget_on_surface_variant">#5A6661</color>
+    <color name="widget_calories">#0E6B48</color>
+    <color name="widget_calories_track">#D3E8DE</color>
+    <color name="widget_protein">#1F5C8B</color>
+    <color name="widget_protein_track">#D3E1EC</color>
+    <color name="widget_over_goal">#9C4A00</color>
 </resources>

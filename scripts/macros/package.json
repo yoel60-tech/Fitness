@@ -1,0 +1,15 @@
+{
+  "name": "fitness-macro-backfill",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "One-off scripts that export foods missing macros and import what Gemini fills in.",
+  "scripts": {
+    "export": "node macro-export.mjs",
+    "import": "node macro-import.mjs",
+    "apply": "node macro-import.mjs --apply"
+  },
+  "dependencies": {
+    "firebase-admin": "^13.0.1"
+  }
+}

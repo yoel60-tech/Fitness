@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  updatePeriodMillis is the OS-enforced floor of 30 minutes. It exists so the
+  widget rolls over to the new day, and so the grade — which depends on the
+  hour, not only on what was eaten — does not sit still all afternoon. Real
+  updates are pushed from the app the moment the numbers change.
+
+  minWidth/minHeight allow the two-by-one size; TodayWidgetProvider picks the
+  layout from the size the host reports.
+-->
+<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android"
+    android:initialLayout="@layout/widget_today"
+    android:minWidth="110dp"
+    android:minHeight="40dp"
+    android:targetCellWidth="3"
+    android:targetCellHeight="2"
+    android:resizeMode="horizontal|vertical"
+    android:widgetCategory="home_screen"
+    android:description="@string/widget_description"
+    android:previewLayout="@layout/widget_today"
+    android:updatePeriodMillis="1800000" />

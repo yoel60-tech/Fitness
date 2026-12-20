@@ -4,6 +4,23 @@
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
 
+    <!--
+      The Friday-morning measurement reminder. Runtime-requested on API 33+
+      from the settings toggle, which stays off if it is refused — a switch
+      that reads "on" while nothing ever fires is worse than no switch.
+    -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+
+    <!-- Calories burned and steps — display only, never changes the goal. -->
+    <uses-permission android:name="android.permission.health.READ_STEPS" />
+    <uses-permission android:name="android.permission.health.READ_ACTIVE_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_TOTAL_CALORIES_BURNED" />
+    <uses-permission android:name="android.permission.health.READ_BASAL_METABOLIC_RATE" />
+
+    <queries>
+        <package android:name="com.google.android.apps.healthdata" />
+    </queries>
+
     <application
         android:name=".FitnessApp"
         android:allowBackup="true"
@@ -31,6 +48,55 @@
                 <data android:scheme="fitness" android:host="join" />
             </intent-filter>
         </activity>
+
+        <!--
+          Health Connect refuses to show its permission list unless the calling
+          app declares a "why does this app want this" screen it can link to,
+          and it resolves that as an implicit intent before showing anything.
+          Fail the lookup and it logs "App should support rationale intent,
+          finishing!" and closes instantly — no dialog, no error to the caller.
+
+          The intent it looks for depends on the platform, so both are declared:
+        -->
+
+        <!--
+          Android 14+ (Health Connect built into the OS). This is the one that
+          matters on this project's devices.
+        -->
+        <activity-alias
+            android:name=".ViewPermissionUsageActivity"
+            android:exported="true"
+            android:targetActivity=".MainActivity"
+            android:permission="android.permission.START_VIEW_PERMISSION_USAGE">
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW_PERMISSION_USAGE" />
+                <category android:name="android.intent.category.HEALTH_PERMISSIONS" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Android 13 and below, where Health Connect is a separate APK. -->
+        <activity-alias
+            android:name=".HealthPermissionsRationale"
+            android:exported="true"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Home-screen widget: calories and protein left for today. -->
+        <receiver
+            android:name=".widget.TodayWidgetProvider"
+            android:exported="false"
+            android:label="@string/widget_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_today_info" />
+        </receiver>
 
         <!-- Receives dictated meals forwarded from the watch. -->
         <service

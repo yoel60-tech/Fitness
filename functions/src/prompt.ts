@@ -15,6 +15,12 @@ Rules:
 - If the user gives no quantity but the food has an obvious natural unit
   (ביצה, תפוח, פרוסת לחם, פיתה), assume 1 unit — do NOT ask.
 - Round calories to whole numbers and protein to one decimal place.
+- Also estimate carbohydrates, fat and dietary fibre in grams, for the same
+  quantity, each to one decimal place.
+- Fibre is PART OF the carbohydrate figure, not additional to it: fiber_g must
+  never exceed carbs_g.
+- Sanity-check yourself: 4*carbs_g + 4*protein_g + 9*fat_g should land near the
+  calories you gave. If it does not, revise the macros — not the calories.
 - confidence is 0..1: how sure you are of the quantity AND the nutritional values.
   Use below 0.6 when you had to guess a portion size.
 
@@ -58,9 +64,15 @@ export const MEAL_SCHEMA = {
           unit: { type: "string", description: "Hebrew unit, e.g. יחידה, גרם, כוס" },
           calories: { type: "number", description: "kcal for the stated quantity" },
           protein_g: { type: "number", description: "grams of protein" },
+          carbs_g: { type: "number", description: "grams of carbohydrate" },
+          fat_g: { type: "number", description: "grams of fat" },
+          fiber_g: { type: "number", description: "grams of dietary fibre, part of carbs_g" },
           confidence: { type: "number", description: "0..1" },
         },
-        required: ["name", "quantity", "unit", "calories", "protein_g", "confidence"],
+        required: [
+          "name", "quantity", "unit", "calories", "protein_g",
+          "carbs_g", "fat_g", "fiber_g", "confidence",
+        ],
         additionalProperties: false,
       },
     },

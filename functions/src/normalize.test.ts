@@ -39,6 +39,9 @@ test("clamps negative and non-numeric values so totals stay sane", () => {
     unit: "פרוסה",
     calories: 0,
     protein_g: 0,
+    carbs_g: 0,
+    fat_g: 0,
+    fiber_g: 0,
     confidence: 1,
   });
   assert.equal(result.total_calories, 0);
@@ -107,4 +110,89 @@ test("drops unnamed items and survives a malformed payload", () => {
   if (result.status !== "parsed") return;
   assert.equal(result.items.length, 0);
   assert.equal(result.total_calories, 0);
+});
+
+test("recomputes the macro totals from the rows, like the other totals", () => {
+  const result = normalizeParseResult({
+    status: "parsed",
+    question: "",
+    notes: "",
+    items: [
+      {
+        name: "פיתה", quantity: 1, unit: "יחידה", calories: 250,
+        protein_g: 8, carbs_g: 50, fat_g: 1.2, fiber_g: 2, confidence: 0.9,
+      },
+      {
+        name: "ביצה", quantity: 1, unit: "יחידה", calories: 70,
+        protein_g: 6, carbs_g: 0.6, fat_g: 5, fiber_g: 0, confidence: 0.9,
+      },
+    ],
+    // Deliberately wrong: the server never trusts the model's own totals.
+    total_carbs_g: 999,
+  });
+
+  assert.equal(result.status, "parsed");
+  if (result.status !== "parsed") return;
+  assert.equal(result.total_carbs_g, 50.6);
+  assert.equal(result.total_fat_g, 6.2);
+  assert.equal(result.total_fiber_g, 2);
+});
+
+test("fibre above the carb figure is clamped down to it", () => {
+  // Fibre is part of the carbohydrate figure, never additional to it, so the
+  // model returning more fibre than carbs is a contradiction the app cannot
+  // render — better clamped than passed through.
+  const result = normalizeParseResult({
+    status: "parsed",
+    question: "",
+    notes: "",
+    items: [
+      {
+        name: "סלרי", quantity: 1, unit: "יחידה", calories: 10,
+        protein_g: 0.5, carbs_g: 2, fat_g: 0.1, fiber_g: 9, confidence: 0.8,
+      },
+    ],
+  });
+
+  assert.equal(result.status, "parsed");
+  if (result.status !== "parsed") return;
+  assert.equal(result.items[0].fiber_g, 2);
+  assert.equal(result.total_fiber_g, 2);
+});
+
+test("a reply with no macro keys at all still parses", () => {
+  // An older model reply, or one that dropped the fields. It must not throw,
+  // and the day it lands in must not be poisoned with NaN.
+  const result = normalizeParseResult({
+    status: "parsed",
+    question: "",
+    notes: "",
+    items: [{ name: "תפוח", quantity: 1, unit: "יחידה", calories: 95, protein_g: 0.5, confidence: 0.9 }],
+  });
+
+  assert.equal(result.status, "parsed");
+  if (result.status !== "parsed") return;
+  assert.equal(result.items[0].carbs_g, 0);
+  assert.equal(result.items[0].fat_g, 0);
+  assert.equal(result.total_carbs_g, 0);
+});
+
+test("negative and non-numeric macros clamp to zero", () => {
+  const result = normalizeParseResult({
+    status: "parsed",
+    question: "",
+    notes: "",
+    items: [
+      {
+        name: "משהו", quantity: 1, unit: "יחידה", calories: 100,
+        protein_g: 1, carbs_g: -8, fat_g: "הרבה", fiber_g: -1, confidence: 0.7,
+      },
+    ],
+  });
+
+  assert.equal(result.status, "parsed");
+  if (result.status !== "parsed") return;
+  assert.equal(result.items[0].carbs_g, 0);
+  assert.equal(result.items[0].fat_g, 0);
+  assert.equal(result.items[0].fiber_g, 0);
 });
