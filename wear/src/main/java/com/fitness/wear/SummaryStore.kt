@@ -4,9 +4,12 @@ import android.content.Context
 import com.fitness.core.model.DailySummary
 import com.google.android.gms.wearable.DataEvent
 import com.google.android.gms.wearable.DataEventBuffer
+import com.google.android.gms.wearable.DataItem
 import com.google.android.gms.wearable.DataMapItem
+import com.google.android.gms.wearable.Wearable
 import com.google.android.gms.wearable.WearableListenerService
 import com.fitness.core.sync.WearSync
+import kotlinx.coroutines.tasks.await
 
 /**
  * The watch keeps the last summary the phone sent in SharedPreferences. The
@@ -45,6 +48,68 @@ object SummaryStore {
     }
 }
 
+/**
+ * The summary the phone last published, read straight from the Data Layer.
+ *
+ * The listener below is a push notification, not the source of truth: if the
+ * watch app wasn't running when an update arrived — or the callback was simply
+ * missed — the stored copy would stay stale forever. The data item itself
+ * persists on the watch, so querying it is always safe. Falls back to the
+ * stored copy when the Data Layer can't be reached.
+ */
+suspend fun latestSummary(context: Context): DailySummary = runCatching {
+    val buffer = Wearable.getDataClient(context).dataItems.await()
+    try {
+        buffer.extractSummary(context)
+    } finally {
+        buffer.release()
+    }
+}.getOrNull() ?: SummaryStore.load(context)
+
+/**
+ * Callback form of [latestSummary], for the tile and complication services —
+ * they hand back a result rather than running in a coroutine.
+ */
+fun latestSummary(context: Context, onResult: (DailySummary) -> Unit) {
+    Wearable.getDataClient(context).dataItems.addOnCompleteListener { task ->
+        val fromDataLayer = if (task.isSuccessful) {
+            val buffer = task.result
+            try {
+                buffer.extractSummary(context)
+            } finally {
+                buffer.release()
+            }
+        } else {
+            null
+        }
+        onResult(fromDataLayer ?: SummaryStore.load(context))
+    }
+}
+
+/** Pulls the summary out of a Data Layer query and refreshes the cached copy. */
+private fun Iterable<DataItem>.extractSummary(context: Context): DailySummary? =
+    firstOrNull { it.uri.path == WearSync.PATH_SUMMARY }
+        ?.let { WearSync.fromDataMap(DataMapItem.fromDataItem(it).dataMap) }
+        ?.also { SummaryStore.save(context, it) }
+
+/**
+ * The saved meals the phone last published. Same reasoning as [latestSummary]:
+ * read the Data Layer, don't trust a callback to have fired.
+ *
+ * An empty list is a legitimate answer — the family may have no saved meals —
+ * so there is nothing to cache here and nothing to fall back to.
+ */
+suspend fun latestSavedMeals(context: Context): List<WearSync.WatchMeal> = runCatching {
+    val buffer = Wearable.getDataClient(context).dataItems.await()
+    try {
+        buffer.firstOrNull { it.uri.path == WearSync.PATH_SAVED_MEALS }
+            ?.let { WearSync.savedMealsFromDataMap(DataMapItem.fromDataItem(it).dataMap) }
+            .orEmpty()
+    } finally {
+        buffer.release()
+    }
+}.getOrDefault(emptyList())
+
 /** Receives the phone's pushes and refreshes the tile and complication. */
 class SummaryListenerService : WearableListenerService() {
 
@@ -58,6 +123,7 @@ class SummaryListenerService : WearableListenerService() {
 
             SummaryTileService.requestUpdate(this)
             CaloriesComplicationService.requestUpdate(this)
+            ProteinComplicationService.requestUpdate(this)
         }
     }
 }

@@ -7,6 +7,9 @@ export interface ParsedItem {
   unit: string;
   calories: number;
   protein_g: number;
+  carbs_g: number;
+  fat_g: number;
+  fiber_g: number;
   confidence: number;
 }
 
@@ -17,6 +20,9 @@ export type ParseResult =
       items: ParsedItem[];
       total_calories: number;
       total_protein_g: number;
+  total_carbs_g: number;
+  total_fat_g: number;
+  total_fiber_g: number;
       notes: string;
       low_confidence: boolean;
     };
@@ -53,6 +59,7 @@ export function normalizeParseResult(raw: unknown): ParseResult {
   const items: ParsedItem[] = rawItems
     .map((entry) => {
       const item = (entry ?? {}) as Record<string, unknown>;
+      const carbs = Math.max(0, round1(num(item.carbs_g)));
       return {
         name: str(item.name),
         quantity: Math.max(0, num(item.quantity)),
@@ -60,6 +67,12 @@ export function normalizeParseResult(raw: unknown): ParseResult {
         // Negative or non-numeric values would corrupt the daily total.
         calories: Math.max(0, Math.round(num(item.calories))),
         protein_g: Math.max(0, round1(num(item.protein_g))),
+        carbs_g: carbs,
+        fat_g: Math.max(0, round1(num(item.fat_g))),
+        // Fibre is a subset of carbohydrate, so a fibre figure above the carb
+        // figure is not a value the app can render — clamped rather than passed
+        // through as a contradiction.
+        fiber_g: Math.min(carbs, Math.max(0, round1(num(item.fiber_g)))),
         confidence: clamp01(num(item.confidence, 0.5)),
       };
     })
@@ -83,6 +96,9 @@ export function normalizeParseResult(raw: unknown): ParseResult {
     items,
     total_calories: items.reduce((sum, i) => sum + i.calories, 0),
     total_protein_g: round1(items.reduce((sum, i) => sum + i.protein_g, 0)),
+    total_carbs_g: round1(items.reduce((sum, i) => sum + i.carbs_g, 0)),
+    total_fat_g: round1(items.reduce((sum, i) => sum + i.fat_g, 0)),
+    total_fiber_g: round1(items.reduce((sum, i) => sum + i.fiber_g, 0)),
     notes: str(root.notes),
     low_confidence: items.some((i) => i.confidence < LOW_CONFIDENCE_THRESHOLD),
   };

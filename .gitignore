@@ -15,3 +15,10 @@ node_modules/
 
 # Firebase project config — download yours from the console
 google-services.json
+
+# Firebase admin key and generated data for the local macro backfill.
+# The key bypasses every security rule — it must never be committed.
+scripts/macros/serviceAccount.json
+scripts/macros/out/
+scripts/macros/filled/
+scripts/macros/node_modules/

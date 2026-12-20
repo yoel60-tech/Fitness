@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -6,17 +8,30 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+/** One value out of version.properties at the repository root. */
+fun appVersion(key: String): String {
+    val props = Properties().apply {
+        rootProject.file("version.properties").inputStream().use { load(it) }
+    }
+    return requireNotNull(props.getProperty(key)) { "$key missing from version.properties" }
+}
+
 android {
     namespace = "com.fitness.app"
-    compileSdk = 35
+    // 36, not 35: the real Health Connect permission flow on Android 16
+    // devices requires an app compiled against API 36 — a beta client
+    // library targeting 35 gets routed to the wrong system permission
+    // activity and the request silently no-ops.
+    compileSdk = 36
 
     defaultConfig {
         applicationId = "com.fitness.app"
         minSdk = 26
         targetSdk = 35
-        // CI passes its run number so each build is newer than the last.
-        versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        // Read from version.properties, which scripts/release.sh bumps, so
+        // every distributed build is distinguishable on the phone.
+        versionCode = appVersion("versionCode").toInt()
+        versionName = appVersion("versionName")
     }
 
     // Fixed debug key (public, password "android") so every CI build is signed the same
@@ -86,4 +101,17 @@ dependencies {
     // (no camera permission or CameraX plumbing needed).
     implementation(libs.zxing.core)
     implementation(libs.play.services.code.scanner)
+    implementation(libs.androidx.print)
+
+    // Calories burned / steps, display-only. Phone-only — Wear has its own
+    // Health Services API, out of scope here, so this stays out of :core.
+    implementation(libs.health.connect.client)
+
+    // The weekly measurement reminder. WorkManager rather than AlarmManager
+    // because it re-arms itself after a reboot without this app declaring
+    // RECEIVE_BOOT_COMPLETED, and because an exact alarm would need
+    // SCHEDULE_EXACT_ALARM — a policy-sensitive permission a Friday-morning
+    // nudge does not come close to justifying. :app only; :core has no
+    // notifications to post.
+    implementation(libs.androidx.work.runtime)
 }

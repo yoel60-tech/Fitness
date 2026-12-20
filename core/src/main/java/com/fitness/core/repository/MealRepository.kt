@@ -31,19 +31,54 @@ class MealRepository(
             DateTimes.toEpochMillis(DateTimes.endOfDayIso(date, zone)),
         )
 
+    /**
+     * Raw entries across a span of days, for anything that needs to look at
+     * what was actually eaten rather than at a day's totals.
+     */
+    fun observeRange(
+        uid: String,
+        from: LocalDate,
+        to: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Flow<List<MealEntry>> =
+        remote.observeEntriesBetween(
+            uid,
+            DateTimes.toEpochMillis(DateTimes.startOfDayIso(from, zone)),
+            DateTimes.toEpochMillis(DateTimes.endOfDayIso(to, zone)),
+        )
+
+    /**
+     * One day's totals against the goal **that day** was lived under.
+     *
+     * Takes a timeline rather than the live goal pair: paging back to last
+     * Tuesday and seeing today's target drawn over it is the same lie the
+     * charts used to tell, and the day screen tells it more loudly because it
+     * is one number filling the screen.
+     */
     fun observeDailySummary(
         uid: String,
         date: LocalDate,
-        goals: Flow<Pair<Int?, Int?>>,
+        goals: Flow<GoalTimeline>,
         zone: ZoneId = ZoneId.systemDefault(),
     ): Flow<DailySummary> =
-        combine(observeDay(uid, date, zone), goals) { entries, (calorieGoal, proteinGoal) ->
+        combine(observeDay(uid, date, zone), goals) { entries, timeline ->
+            val (calorieGoal, proteinGoal) = timeline.goalsOn(date.toString())
+            val (carbGoal, fatGoal) = timeline.macroGoalsOn(date.toString())
+            // Built from the day's items rather than from the stored entry
+            // totals: coverage needs to know which items knew their figure,
+            // and a stored total cannot say.
+            val items = entries.flatMap { it.items }
             DailySummary(
                 date = date.toString(),
                 calories = entries.sumOf { it.totalCalories },
                 protein = roundOne(entries.sumOf { it.totalProteinG }),
                 calorieGoal = calorieGoal,
                 proteinGoal = proteinGoal,
+                carbs = items.carbsTotal(),
+                fat = items.fatTotal(),
+                fiber = items.fiberTotal(),
+                carbGoal = carbGoal,
+                fatGoal = fatGoal,
             )
         }
 
@@ -76,6 +111,47 @@ class MealRepository(
                 .toList()
         }
 
+    /** Calories summed by hour of day (0..23) across the whole range. */
+    fun observeHourlyTotals(
+        uid: String,
+        from: LocalDate,
+        to: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Flow<Map<Int, Int>> =
+        remote.observeEntriesBetween(
+            uid,
+            DateTimes.toEpochMillis(DateTimes.startOfDayIso(from, zone)),
+            DateTimes.toEpochMillis(DateTimes.endOfDayIso(to, zone)),
+        ).map { entries ->
+            val byHour = entries.groupBy { DateTimes.hourOfDay(it.eatenAtMillis, zone) }
+            (0..23).associateWith { hour -> byHour[hour].orEmpty().sumOf { it.totalCalories } }
+        }
+
+    /**
+     * Average calories per weekday (1=Monday..7=Sunday), averaged only over
+     * days that actually have entries — empty days would drag the average down.
+     */
+    fun observeWeekdayTotals(
+        uid: String,
+        from: LocalDate,
+        to: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ): Flow<Map<Int, Double>> =
+        remote.observeEntriesBetween(
+            uid,
+            DateTimes.toEpochMillis(DateTimes.startOfDayIso(from, zone)),
+            DateTimes.toEpochMillis(DateTimes.endOfDayIso(to, zone)),
+        ).map { entries ->
+            val caloriesByDate = entries
+                .groupBy { DateTimes.localDate(DateTimes.toIso(it.eatenAtMillis), zone) }
+                .mapValues { (_, dayEntries) -> dayEntries.sumOf { it.totalCalories } }
+            val byWeekday = caloriesByDate.entries.groupBy { LocalDate.parse(it.key).dayOfWeek.value }
+            (1..7).associateWith { weekday ->
+                val values = byWeekday[weekday].orEmpty().map { it.value }
+                if (values.isEmpty()) 0.0 else values.average()
+            }
+        }
+
     suspend fun getEntry(uid: String, entryId: String): MealEntry? = remote.entry(uid, entryId)
 
     // ---- AI parsing ----
@@ -103,6 +179,11 @@ class MealRepository(
             rawText = rawText,
             totalCalories = items.sumOf { it.calories },
             totalProteinG = roundOne(items.sumOf { it.proteinG }),
+            // Sum of what was known, or absent — never a zero standing in for
+            // an unmeasured meal.
+            totalCarbsG = items.knownSum { it.carbsG },
+            totalFatG = items.knownSum { it.fatG },
+            totalFiberG = items.knownSum { it.fiberG },
             source = source,
             items = items,
         )

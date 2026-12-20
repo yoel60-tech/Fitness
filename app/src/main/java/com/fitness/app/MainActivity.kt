@@ -21,15 +21,21 @@ import com.fitness.app.feature.auth.AuthViewModel
 import com.fitness.app.feature.charts.ChartsScreen
 import com.fitness.app.feature.charts.ChartsViewModel
 import com.fitness.app.feature.family.FamilyScreen
+import com.fitness.app.feature.goals.GoalCalendarScreen
+import com.fitness.app.feature.goals.GoalCalendarViewModel
 import com.fitness.app.feature.family.FamilyViewModel
 import com.fitness.app.feature.meal.AddMealScreen
 import com.fitness.app.feature.meal.AddMealViewModel
-import com.fitness.app.feature.saved.SavedMealsScreen
+import com.fitness.app.feature.measurements.MeasurementsScreen
+import com.fitness.app.feature.measurements.MeasurementsViewModel
+import com.fitness.app.feature.saved.SavedScreen
 import com.fitness.app.feature.saved.SavedMealsViewModel
+import com.fitness.app.feature.saveditems.SavedItemsViewModel
 import com.fitness.app.feature.settings.SettingsScreen
 import com.fitness.app.feature.settings.SettingsViewModel
 import com.fitness.app.feature.today.TodayScreen
 import com.fitness.app.feature.today.TodayViewModel
+import com.fitness.app.reminder.MeasurementReminder
 import com.fitness.app.ui.theme.FitnessTheme
 import com.fitness.core.AppContainer
 
@@ -40,10 +46,23 @@ object Routes {
     const val ADD_MEAL = "meal"
     const val EDIT_MEAL = "meal/{entryId}"
     const val SAVED = "saved"
+    /**
+     * A new meal seeded with one saved item. Kept off the "meal/..." prefix so
+     * it can never be mistaken for [EDIT_MEAL]'s entryId argument.
+     */
+    const val MEAL_FROM_ITEM = "newMealFromItem/{itemId}"
+    const val MEAL_FROM_MEAL = "newMealFromMeal/{mealId}"
     const val CHARTS = "charts"
     const val SETTINGS = "settings"
+    const val MEASUREMENTS = "measurements"
+    const val GOALS = "goals"
+    const val WORKOUTS = "workouts"
 
     fun editMeal(entryId: String) = "meal/$entryId"
+
+    fun mealFromItem(itemId: String) = "newMealFromItem/$itemId"
+
+    fun mealFromMeal(mealId: String) = "newMealFromMeal/$mealId"
 }
 
 class MainActivity : ComponentActivity() {
@@ -54,20 +73,41 @@ class MainActivity : ComponentActivity() {
 
         val container = (application as FitnessApp).container
 
+        // Re-arm the weekly reminder. WorkManager normally survives on its
+        // own, but not a cleared app storage or a changed device clock, and
+        // this call is cheap enough to make that nobody's problem.
+        MeasurementReminder.sync(this)
+
+        // Where the notification wants us, if we were opened by one. Read once
+        // here rather than in composition so a configuration change doesn't
+        // navigate a second time.
+        val openRoute = intent?.getStringExtra(EXTRA_OPEN_ROUTE)
+
         setContent {
             FitnessTheme {
-                FitnessNavHost(container)
+                FitnessNavHost(container, openRoute)
             }
         }
+    }
+
+    companion object {
+        /** Set by the measurement reminder to open straight onto its screen. */
+        const val EXTRA_OPEN_ROUTE = "com.fitness.app.OPEN_ROUTE"
     }
 }
 
 @Composable
-private fun FitnessNavHost(container: AppContainer) {
+private fun FitnessNavHost(container: AppContainer, openRoute: String? = null) {
     val navController = rememberNavController()
 
     // Signed-out users land on auth; everyone else goes straight to today.
     val start = if (container.currentUserId == null) Routes.AUTH else Routes.TODAY
+
+    // Opened from a notification. Guarded on the start destination so a
+    // signed-out user is not dropped past the auth screen.
+    LaunchedEffect(openRoute) {
+        if (openRoute != null && start != Routes.AUTH) navController.navigate(openRoute)
+    }
 
     NavHost(navController = navController, startDestination = start) {
 
@@ -118,6 +158,15 @@ private fun FitnessNavHost(container: AppContainer) {
                 onEditEntry = { navController.navigate(Routes.editMeal(it)) },
                 onOpenSaved = { navController.navigate(Routes.SAVED) },
                 onOpenCharts = { navController.navigate(Routes.CHARTS) },
+                onOpenMeasurements = { navController.navigate(Routes.MEASUREMENTS) },
+                onOpenGoals = { navController.navigate(Routes.GOALS) },
+                onOpenWorkouts = { navController.navigate(Routes.WORKOUTS) },
+                onComposeFrom = { entry ->
+                    navController.navigate(
+                        if (entry.isMeal) Routes.mealFromMeal(entry.id)
+                        else Routes.mealFromItem(entry.id),
+                    )
+                },
                 onOpenSettings = { navController.navigate(Routes.SETTINGS) },
             )
         }
@@ -141,9 +190,33 @@ private fun FitnessNavHost(container: AppContainer) {
         }
 
         composable(Routes.SAVED) {
-            SavedMealsScreen(
-                viewModel = viewModel(factory = SavedMealsViewModel.factory(container)),
+            SavedScreen(
+                mealsViewModel = viewModel(factory = SavedMealsViewModel.factory(container)),
+                itemsViewModel = viewModel(factory = SavedItemsViewModel.factory(container)),
                 onBack = { navController.popBackStack() },
+                onOpenAsMeal = { navController.navigate(Routes.mealFromItem(it)) },
+            )
+        }
+
+        composable(
+            route = Routes.MEAL_FROM_MEAL,
+            arguments = listOf(navArgument("mealId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            AddMealScreen(
+                viewModel = viewModel(factory = AddMealViewModel.factory(container)),
+                savedMealId = backStackEntry.arguments?.getString("mealId"),
+                onClose = { navController.popBackStack() },
+            )
+        }
+
+        composable(
+            route = Routes.MEAL_FROM_ITEM,
+            arguments = listOf(navArgument("itemId") { type = NavType.StringType }),
+        ) { backStackEntry ->
+            AddMealScreen(
+                viewModel = viewModel(factory = AddMealViewModel.factory(container)),
+                savedItemId = backStackEntry.arguments?.getString("itemId"),
+                onClose = { navController.popBackStack() },
             )
         }
 
@@ -151,13 +224,37 @@ private fun FitnessNavHost(container: AppContainer) {
             ChartsScreen(
                 viewModel = viewModel(factory = ChartsViewModel.factory(container)),
                 onBack = { navController.popBackStack() },
+                onOpenGoals = { navController.navigate(Routes.GOALS) },
+            )
+        }
+
+        composable(Routes.GOALS) {
+            GoalCalendarScreen(
+                viewModel = viewModel(factory = GoalCalendarViewModel.factory(container)),
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.MEASUREMENTS) {
+            MeasurementsScreen(
+                viewModel = viewModel(factory = MeasurementsViewModel.factory(container)),
+                onBack = { navController.popBackStack() },
+            )
+        }
+
+        composable(Routes.WORKOUTS) {
+            com.fitness.app.feature.workouts.WorkoutsScreen(
+                viewModel = viewModel(factory = com.fitness.app.feature.workouts.WorkoutsViewModel.factory(container)),
+                onBack = { navController.popBackStack() },
             )
         }
 
         composable(Routes.SETTINGS) {
+            val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
-                viewModel = viewModel(factory = SettingsViewModel.factory(container)),
+                viewModel = viewModel(factory = SettingsViewModel.factory(container, context)),
                 onBack = { navController.popBackStack() },
+                onOpenMeasurements = { navController.navigate(Routes.MEASUREMENTS) },
                 onSignedOut = {
                     navController.navigate(Routes.AUTH) {
                         popUpTo(0) { inclusive = true }

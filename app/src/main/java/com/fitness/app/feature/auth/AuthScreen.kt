@@ -1,81 +1,62 @@
 package com.fitness.app.feature.auth
 
-import android.content.Context
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.material3.Button
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
-import androidx.credentials.CredentialManager
-import androidx.credentials.GetCredentialRequest
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
-import com.fitness.app.R
+import com.fitness.app.ui.components.FitnessCard
+import com.fitness.app.ui.theme.FitnessShape
+import com.fitness.app.ui.theme.Space
+import com.fitness.app.ui.theme.Tier
 import com.fitness.core.remote.FirestoreDataSource
-import com.google.android.libraries.identity.googleid.GetGoogleIdOption
-import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
-import java.security.MessageDigest
-import java.util.UUID
 
 /**
- * Google Sign-In through Credential Manager, handed to Firebase Auth.
- *
- * The server client ID comes from google-services.json — the google-services
- * plugin generates default_web_client_id — so there is nothing to configure by
- * hand. Google receives the SHA-256 of the nonce; that pairing is what proves
- * the token was minted for this sign-in attempt.
+ * Private family app — no real identity check, just "which of us is this".
+ * Firebase still issues a real (anonymous) uid, so Firestore security rules
+ * work exactly as before.
  */
-class GoogleAuth(private val remote: FirestoreDataSource = FirestoreDataSource()) {
-
-    suspend fun signIn(context: Context): String {
-        val rawNonce = UUID.randomUUID().toString()
-        val hashedNonce = MessageDigest.getInstance("SHA-256")
-            .digest(rawNonce.toByteArray())
-            .joinToString("") { "%02x".format(it) }
-
-        val option = GetGoogleIdOption.Builder()
-            .setFilterByAuthorizedAccounts(false)
-            .setServerClientId(context.getString(R.string.default_web_client_id))
-            .setNonce(hashedNonce)
-            .build()
-
-        val request = GetCredentialRequest.Builder()
-            .addCredentialOption(option)
-            .build()
-
-        val result = CredentialManager.create(context).getCredential(context, request)
-        val credential = GoogleIdTokenCredential.createFrom(result.credential.data)
-
-        return remote.signInWithGoogle(credential.idToken)
-    }
-}
-
 class AuthViewModel(
-    private val googleAuth: GoogleAuth = GoogleAuth(),
+    private val remote: FirestoreDataSource = FirestoreDataSource(),
 ) : ViewModel() {
 
     private val _state = MutableStateFlow(AuthState())
     val state: StateFlow<AuthState> = _state.asStateFlow()
 
-    fun signIn(context: Context, onSuccess: () -> Unit) {
+    fun signInAs(displayName: String, onSuccess: () -> Unit) {
         _state.value = AuthState(loading = true)
         viewModelScope.launch {
-            runCatching { googleAuth.signIn(context) }
+            runCatching { remote.signInAs(displayName) }
                 .onSuccess {
                     _state.value = AuthState()
                     onSuccess()
@@ -94,18 +75,26 @@ data class AuthState(
     val error: String? = null,
 )
 
+private val PEOPLE = listOf("יואל", "ריקי")
+
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
     onSignedIn: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
-    val context = LocalContext.current
+    // Which card was tapped, so the indicator can live inside it rather than
+    // replacing the whole screen.
+    var pending by remember { mutableStateOf<String?>(null) }
+
+    LaunchedEffect(state.error) {
+        if (state.error != null) pending = null
+    }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
-            .padding(32.dp),
+            .padding(Space.x8),
         verticalArrangement = Arrangement.Center,
         horizontalAlignment = Alignment.CenterHorizontally,
     ) {
@@ -114,27 +103,125 @@ fun AuthScreen(
             style = MaterialTheme.typography.headlineLarge,
         )
         Text(
-            text = "רשום מה אכלת במילים שלך, וקבל קלוריות וחלבון",
+            text = "מי משתמש באפליקציה?",
             style = MaterialTheme.typography.bodyMedium,
             textAlign = TextAlign.Center,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(top = 8.dp, bottom = 32.dp),
+            modifier = Modifier.padding(top = Space.x2, bottom = Space.x8),
         )
 
-        if (state.loading) {
-            CircularProgressIndicator()
-        } else {
-            Button(onClick = { viewModel.signIn(context, onSignedIn) }) {
-                Text("התחברות עם Google")
+        // Two named people is the entire identity model, so they are people,
+        // not form controls.
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(Space.x3),
+        ) {
+            PEOPLE.forEachIndexed { index, name ->
+                PersonCard(
+                    name = name,
+                    accent = if (index == 0) {
+                        MaterialTheme.colorScheme.primaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.secondaryContainer
+                    },
+                    accentContent = if (index == 0) {
+                        MaterialTheme.colorScheme.onPrimaryContainer
+                    } else {
+                        MaterialTheme.colorScheme.onSecondaryContainer
+                    },
+                    loading = pending == name,
+                    enabled = !state.loading,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        pending = name
+                        viewModel.signInAs(name) { onSignedIn() }
+                    },
+                )
             }
         }
 
-        state.error?.let {
+        state.error?.let { message ->
+            FitnessCard(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Space.x6),
+                container = MaterialTheme.colorScheme.errorContainer,
+            ) {
+                Column(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(Space.x4),
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                ) {
+                    Text(
+                        text = message,
+                        style = MaterialTheme.typography.bodyMedium,
+                        color = MaterialTheme.colorScheme.onErrorContainer,
+                        textAlign = TextAlign.Center,
+                    )
+                    TextButton(
+                        onClick = { pending?.let { viewModel.signInAs(it) { onSignedIn() } } },
+                        enabled = pending != null,
+                    ) { Text("נסה שוב") }
+                }
+            }
+        }
+    }
+}
+
+@Composable
+private fun PersonCard(
+    name: String,
+    accent: Color,
+    accentContent: Color,
+    loading: Boolean,
+    enabled: Boolean,
+    onClick: () -> Unit,
+    modifier: Modifier = Modifier,
+) {
+    FitnessCard(
+        modifier = modifier,
+        container = Tier.hero,
+        shape = FitnessShape.hero,
+        border = androidx.compose.foundation.BorderStroke(
+            1.dp,
+            MaterialTheme.colorScheme.outlineVariant,
+        ),
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clickable(enabled = enabled, onClick = onClick)
+                .heightIn(min = 128.dp)
+                .padding(Space.x4),
+            verticalArrangement = Arrangement.Center,
+            horizontalAlignment = Alignment.CenterHorizontally,
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(48.dp)
+                    .clip(CircleShape)
+                    .background(accent),
+                contentAlignment = Alignment.Center,
+            ) {
+                if (loading) {
+                    CircularProgressIndicator(
+                        modifier = Modifier.size(24.dp),
+                        strokeWidth = 2.dp,
+                        color = accentContent,
+                    )
+                } else {
+                    Text(
+                        text = name.take(1),
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = accentContent,
+                    )
+                }
+            }
             Text(
-                text = it,
-                color = MaterialTheme.colorScheme.error,
-                textAlign = TextAlign.Center,
-                modifier = Modifier.padding(top = 16.dp),
+                text = name,
+                style = MaterialTheme.typography.titleLarge,
+                modifier = Modifier.padding(top = Space.x3),
             )
         }
     }

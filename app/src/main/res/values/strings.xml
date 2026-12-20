@@ -1,4 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="app_name">מעקב תזונה</string>
+
+    <string name="widget_title">נשאר היום</string>
+    <string name="widget_name">מעקב תזונה — נשאר היום</string>
+    <string name="widget_description">כמה קלוריות וחלבון נשארו לך היום</string>
+    <string name="widget_kcal">קק\"ל</string>
+    <string name="widget_grams">ג\'</string>
+    <string name="widget_protein">חלבון</string>
+    <string name="widget_remaining">נותרו</string>
+    <string name="widget_consumed">נצרכו</string>
+    <string name="widget_over_goal">מעל היעד</string>
+    <string name="widget_no_data">פתח את האפליקציה</string>
+
+    <!-- Weekly measurement reminder. -->
+    <string name="reminder_channel_name">מדידה שבועית</string>
+    <string name="reminder_channel_description">תזכורת בבוקר יום שישי לשקול ולמדוד</string>
+    <string name="reminder_title">מדידה שבועית</string>
+    <string name="reminder_body">שישי בבוקר — זמן לשקול ולמדוד</string>
 </resources>

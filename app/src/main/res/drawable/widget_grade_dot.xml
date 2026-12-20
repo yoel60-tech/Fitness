@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  One step of the grade meter. White so a colour filter can tint it to
+  whatever the palette and the grade call for; RemoteViews can set a filter
+  but cannot swap a drawable's fill.
+-->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <solid android:color="#FFFFFFFF" />
+    <corners android:radius="3dp" />
+    <size android:width="16dp" android:height="6dp" />
+</shape>

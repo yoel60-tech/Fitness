@@ -1,4 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.Fitness" parent="android:Theme.Material.Light.NoActionBar" />
+    <!--
+      The UI is entirely Compose, so this theme only supplies the window
+      background behind the Compose tree plus the system bar appearance.
+      Keeping windowBackground in step with colorScheme.surface is what removes
+      the white flash on launch. See values-night for the dark counterpart.
+    -->
+    <style name="Theme.Fitness" parent="android:Theme.Material.Light.NoActionBar">
+        <item name="android:windowBackground">@color/window_background</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:windowLightStatusBar">true</item>
+    </style>
 </resources>

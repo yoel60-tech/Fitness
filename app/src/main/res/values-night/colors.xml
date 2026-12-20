@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Matches colorScheme.surface (dark). -->
+    <color name="window_background">#0E1411</color>
+
+    <color name="widget_surface">#18211D</color>
+    <color name="widget_outline">#39443F</color>
+    <color name="widget_on_surface">#E3E8E4</color>
+    <color name="widget_on_surface_variant">#AEBAB4</color>
+    <color name="widget_calories">#6EDBA6</color>
+    <color name="widget_calories_track">#1C382A</color>
+    <color name="widget_protein">#9BCBF5</color>
+    <color name="widget_protein_track">#1D3549</color>
+    <color name="widget_over_goal">#FFB68A</color>
+</resources>

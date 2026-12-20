@@ -8,9 +8,9 @@ import kotlinx.coroutines.flow.flowOf
 import java.util.UUID
 
 /**
- * Saved meals — the one-tap list. They live under the family document; a meal
- * with isShared = true is visible to every member, enforced by the security
- * rules rather than here.
+ * Saved meals — the one-tap list. They live under the family document and are
+ * visible to, and editable by, every member: there is no per-meal ownership to
+ * respect, only family membership, which the security rules enforce.
  */
 class SavedMealRepository(
     private val remote: FirestoreDataSource = FirestoreDataSource(),
@@ -22,8 +22,18 @@ class SavedMealRepository(
 
     suspend fun get(familyId: String, id: String): SavedMeal? = remote.savedMeal(familyId, id)
 
+    /**
+     * Finds the meal a scanned code refers to.
+     *
+     * Two kinds of code end up here. A product's own EAN-13 is stored in
+     * [SavedMeal.barcode] and found by the query. A QR this app generated
+     * carries the document id instead — the share dialog has always encoded
+     * that — so a miss falls back to reading it as an id. Without the fallback
+     * the app could not scan the very codes it prints.
+     */
     suspend fun findByBarcode(familyId: String, barcode: String): SavedMeal? =
         remote.findSavedMealByBarcode(familyId, barcode)
+            ?: runCatching { get(familyId, barcode) }.getOrNull()
 
     fun save(
         familyId: String,
@@ -31,11 +41,15 @@ class SavedMealRepository(
         name: String,
         calories: Int,
         proteinG: Double,
-        isShared: Boolean,
+        carbsG: Double? = null,
+        fatG: Double? = null,
+        fiberG: Double? = null,
+        category: String? = null,
         defaultQuantity: Double? = null,
         defaultUnit: String? = null,
         barcode: String? = null,
         id: String = UUID.randomUUID().toString(),
+        isNew: Boolean = true,
     ): String {
         remote.upsertSavedMeal(
             familyId,
@@ -43,16 +57,27 @@ class SavedMealRepository(
                 id = id,
                 ownerId = ownerId,
                 name = name,
-                isShared = isShared,
                 calories = calories,
                 proteinG = proteinG,
+                carbsG = carbsG,
+                fatG = fatG,
+                fiberG = fiberG,
+                category = category,
                 defaultQuantity = defaultQuantity,
                 defaultUnit = defaultUnit,
                 barcode = barcode,
             ),
+            isNew = isNew,
         )
         return id
     }
+
+    /** Counts one logging of this meal, which is what orders the quick-add row. */
+    /** Holds this at the top of one person's home screen, or lets it go. */
+    fun setPinned(familyId: String, id: String, uid: String, pinned: Boolean) =
+        remote.setSavedMealPinned(familyId, id, uid, pinned)
+
+    fun recordUse(familyId: String, id: String) = remote.recordSavedMealUse(familyId, id)
 
     fun delete(familyId: String, id: String) = remote.deleteSavedMeal(familyId, id)
 }
@@ -64,5 +89,8 @@ fun SavedMeal.toMealItem() = MealItem(
     unit = defaultUnit ?: "מנה",
     calories = calories,
     proteinG = proteinG,
+    carbsG = carbsG,
+    fatG = fatG,
+    fiberG = fiberG,
     confidence = 1.0,
 )
