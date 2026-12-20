@@ -33,6 +33,7 @@ import com.fitness.app.feature.saved.SavedMealsViewModel
 import com.fitness.app.feature.saveditems.SavedItemsViewModel
 import com.fitness.app.feature.settings.SettingsScreen
 import com.fitness.app.feature.settings.SettingsViewModel
+import com.fitness.app.feature.terms.TermsScreen
 import com.fitness.app.feature.today.TodayScreen
 import com.fitness.app.feature.today.TodayViewModel
 import com.fitness.app.reminder.MeasurementReminder
@@ -54,6 +55,7 @@ object Routes {
     const val MEAL_FROM_MEAL = "newMealFromMeal/{mealId}"
     const val CHARTS = "charts"
     const val SETTINGS = "settings"
+    const val TERMS = "terms"
     const val MEASUREMENTS = "measurements"
     const val GOALS = "goals"
     const val WORKOUTS = "workouts"
@@ -114,6 +116,7 @@ private fun FitnessNavHost(container: AppContainer, openRoute: String? = null) {
         composable(Routes.AUTH) {
             AuthScreen(
                 viewModel = viewModel<AuthViewModel>(),
+                onOpenTerms = { navController.navigate(Routes.TERMS) },
                 onSignedIn = {
                     navController.navigate(Routes.FAMILY) {
                         popUpTo(Routes.AUTH) { inclusive = true }
@@ -249,12 +252,17 @@ private fun FitnessNavHost(container: AppContainer, openRoute: String? = null) {
             )
         }
 
+        composable(Routes.TERMS) {
+            TermsScreen(onBack = { navController.popBackStack() })
+        }
+
         composable(Routes.SETTINGS) {
             val context = androidx.compose.ui.platform.LocalContext.current
             SettingsScreen(
                 viewModel = viewModel(factory = SettingsViewModel.factory(container, context)),
                 onBack = { navController.popBackStack() },
                 onOpenMeasurements = { navController.navigate(Routes.MEASUREMENTS) },
+                onOpenTerms = { navController.navigate(Routes.TERMS) },
                 onSignedOut = {
                     navController.navigate(Routes.AUTH) {
                         popUpTo(0) { inclusive = true }

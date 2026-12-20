@@ -7,7 +7,9 @@ import androidx.credentials.GetCredentialRequest
 import androidx.credentials.exceptions.GetCredentialCancellationException
 import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
 import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -126,9 +128,12 @@ private val PEOPLE = listOf("יואל", "ריקי")
 @Composable
 fun AuthScreen(
     viewModel: AuthViewModel,
+    onOpenTerms: () -> Unit,
     onSignedIn: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
+    // Signing in also creates the account, so the terms are approved first.
+    var acceptedTerms by rememberSaveable { mutableStateOf(false) }
     // Which card was tapped, so the indicator can live inside it rather than
     // replacing the whole screen.
     var pending by remember { mutableStateOf<String?>(null) }
@@ -176,7 +181,7 @@ fun AuthScreen(
                         MaterialTheme.colorScheme.onSecondaryContainer
                     },
                     loading = pending == name,
-                    enabled = !state.loading,
+                    enabled = !state.loading && acceptedTerms,
                     modifier = Modifier.weight(1f),
                     onClick = {
                         pending = name
@@ -189,11 +194,25 @@ fun AuthScreen(
         val context = LocalContext.current
         OutlinedButton(
             onClick = { viewModel.signInWithGoogle(context) { onSignedIn() } },
-            enabled = !state.loading,
+            enabled = !state.loading && acceptedTerms,
             modifier = Modifier
                 .fillMaxWidth()
                 .padding(top = Space.x6),
         ) { Text("התחברות עם Google") }
+
+        Row(
+            modifier = Modifier.padding(top = Space.x4),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(checked = acceptedTerms, onCheckedChange = { acceptedTerms = it })
+            Text(
+                text = "קראתי ואני מאשר את תנאי השימוש ומדיניות הפרטיות",
+                style = MaterialTheme.typography.bodySmall,
+            )
+        }
+        TextButton(onClick = onOpenTerms) {
+            Text("קריאת תנאי השימוש ומדיניות הפרטיות")
+        }
 
         state.error?.let { message ->
             FitnessCard(

@@ -301,6 +301,7 @@ fun SettingsScreen(
     viewModel: SettingsViewModel,
     onBack: () -> Unit,
     onOpenMeasurements: () -> Unit,
+    onOpenTerms: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -583,6 +584,15 @@ fun SettingsScreen(
                     shape = FitnessShape.button,
                 ) { Text("טווח תאריכים…") }
             }
+
+            OutlinedButton(
+                onClick = onOpenTerms,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = Space.x6)
+                    .height(52.dp),
+                shape = FitnessShape.button,
+            ) { Text("תנאי שימוש ומדיניות פרטיות") }
 
             OutlinedButton(
                 onClick = { confirmSignOut = true },
