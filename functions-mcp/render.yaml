@@ -1,0 +1,17 @@
+services:
+  - type: web
+    name: fitness-mcp
+    runtime: node
+    plan: free
+    region: frankfurt
+    rootDir: functions-mcp
+    buildCommand: npm ci --include=dev && npm run build
+    startCommand: npm start
+    healthCheckPath: /healthz
+    envVars:
+      - key: FIREBASE_PROJECT_ID
+        value: fitness-ffe92
+      - key: MCP_ENC_KEY
+        sync: false
+      - key: MCP_WEB_API_KEY
+        sync: false

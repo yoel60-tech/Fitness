@@ -7,7 +7,6 @@ import { Client } from "@modelcontextprotocol/sdk/client/index.js";
 import { StreamableHTTPClientTransport } from "@modelcontextprotocol/sdk/client/streamableHttp.js";
 import { createHandler } from "../src/app";
 import { FirebaseSessionError, type OAuthConfig, type VerifiedUser } from "../src/oauth";
-import { MemoryStore } from "../src/store";
 import type { AiParse } from "../src/planMeal";
 import { FakeFirestore } from "./fakeFirestore";
 
@@ -15,7 +14,6 @@ const SECRET = "test-secret-test-secret-test-secret";
 const REDIRECT = "https://claude.ai/api/mcp/auth_callback";
 
 const fs = new FakeFirestore();
-const store = new MemoryStore();
 let app: Server;
 let base = "";
 let now = Date.parse("2026-12-21T08:00:00Z"); // 10:00 in Israel
@@ -49,7 +47,6 @@ function config(): OAuthConfig {
     project: "test-project",
     webApiKey: "web-key",
     secret: SECRET,
-    store,
     now: () => now,
     verifyIdToken: async (t): Promise<VerifiedUser> => {
       const u = users[t];
@@ -123,7 +120,8 @@ async function register(redirect = REDIRECT) {
 }
 
 /** The whole dance, minus the browser: returns tokens. */
-async function connect(idToken = "idtoken-alice", refresh = "refresh-alice") {
+let sessions = 0;
+async function connect(idToken = "idtoken-alice", refresh = `refresh-alice-s${++sessions}`) {
   const reg = await register();
   const { verifier, challenge } = pkce();
   const params = new URLSearchParams({
@@ -275,25 +273,27 @@ test("deny redirects with access_denied and issues nothing", async () => {
   assert.equal(url.searchParams.get("code"), null);
 });
 
-test("refresh rotates; a replay after the grace window revokes the grant", async () => {
+test("refresh issues a new pair; a tampered or foreign token is refused", async () => {
   const c: any = await connect();
   const r1 = await post("/token", { grant_type: "refresh_token", refresh_token: c.tokens.refresh_token, client_id: c.client_id }, true);
   assert.equal(r1.status, 200);
   const t1 = (await r1.json()) as any;
-  assert.notEqual(t1.refresh_token, c.tokens.refresh_token);
+  assert.notEqual(t1.access_token, c.tokens.access_token);
+  const client = await mcpClient(t1.access_token);
+  assert.equal((await client.listTools()).tools.length, 7);
+  await client.close();
 
-  // Retry inside the grace window (a lost response) is tolerated.
-  assert.equal((await post("/token", { grant_type: "refresh_token", refresh_token: c.tokens.refresh_token }, true)).status, 200);
-
-  const t0 = now;
-  now += 5 * 60_000;
-  const replay = await post("/token", { grant_type: "refresh_token", refresh_token: c.tokens.refresh_token }, true);
-  assert.equal(replay.status, 400);
-  // The whole grant is gone, including the legitimately rotated token.
-  assert.equal((await post("/token", { grant_type: "refresh_token", refresh_token: t1.refresh_token }, true)).status, 400);
-  const mcp = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${t1.access_token}`, "content-type": "application/json" }, body: "{}" });
-  assert.equal(mcp.status, 401);
-  now = t0;
+  const rt: string = c.tokens.refresh_token;
+  const mid = rt.lastIndexOf(".") + 5;
+  const flipped = rt.slice(0, mid) + (rt[mid] === "A" ? "B" : "A") + rt.slice(mid + 1);
+  assert.equal((await post("/token", { grant_type: "refresh_token", refresh_token: flipped }, true)).status, 400);
+  // An access token is not a refresh token, and vice versa.
+  assert.equal((await post("/token", { grant_type: "refresh_token", refresh_token: c.tokens.access_token }, true)).status, 400);
+  const asBearer = await fetch(`${base}/mcp`, { method: "POST", headers: { authorization: `Bearer ${c.tokens.refresh_token}`, "content-type": "application/json" }, body: "{}" });
+  assert.equal(asBearer.status, 401);
+  // Another client_id cannot use this refresh token.
+  const other = await register("https://claude.com/api/mcp/auth_callback");
+  assert.equal((await post("/token", { grant_type: "refresh_token", refresh_token: c.tokens.refresh_token, client_id: other.json.client_id }, true)).status, 400);
 });
 
 test("expired access token and revocation both end access", async () => {

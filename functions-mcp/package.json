@@ -2,19 +2,18 @@
   "name": "fitness-mcp",
   "version": "1.0.0",
   "description": "Remote MCP server (Streamable HTTP + OAuth 2.1) for the nutrition tracker",
-  "main": "lib/index.js",
+  "main": "lib/server.js",
   "engines": {
-    "node": "22"
+    "node": ">=20"
   },
   "scripts": {
     "build": "tsc",
-    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test \".test-build/**/*.test.js\"",
-    "deploy": "firebase deploy --only functions:mcp,hosting"
+    "start": "node lib/server.js",
+    "test": "rm -rf .test-build && tsc -p tsconfig.test.json && node --test \".test-build/**/*.test.js\""
   },
   "dependencies": {
     "@modelcontextprotocol/sdk": "^1.20.0",
     "firebase-admin": "^13.0.1",
-    "firebase-functions": "^6.1.1",
     "zod": "^3.25.0"
   },
   "devDependencies": {

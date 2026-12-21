@@ -6,15 +6,19 @@
 //   - dynamic client registration (RFC 7591), stateless and redirect-restricted
 //   - access tokens (1 h) and rotating refresh tokens, opaque and revocable
 //   - tokens are bound to this resource (RFC 8707 `resource`)
-// Behind each grant sits the user's Firebase refresh token, sealed at rest; it
-// is exchanged for a fresh Firebase ID token on demand, and THAT token is what
-// authenticates every Firestore call, so security rules apply.
+// There is no database: every code and token is a self-contained AES-GCM sealed
+// blob (see crypto.ts) that carries the user's Firebase refresh token inside it.
+// The refresh token is exchanged for a fresh Firebase ID token on demand, and
+// THAT token is what authenticates every Firestore call, so security rules
+// apply. Nothing readable is stored anywhere, and a restart loses nothing.
+// Consequence: a token cannot be revoked server-side; the denylist below is
+// per-instance and best effort. The reliable kill switches are revoking the
+// user's Firebase sessions (the next hourly exchange then fails and the grant
+// dies) or rotating MCP_ENC_KEY (which ends every grant at once).
 
-import { randomUUID } from "node:crypto";
 import {
-  pkceMatches, randomToken, seal, sha256Hex, signClientId, unseal, verifyClientId,
+  pkceMatches, seal, sha256Hex, signClientId, unseal, verifyClientId,
 } from "./crypto";
-import type { Store } from "./store";
 import { authorizePage, errorPage } from "./authorizePage";
 
 export interface HttpReq {
@@ -46,10 +50,10 @@ export interface OAuthConfig {
   project: string;
   webApiKey: string;
   secret: string;
-  store: Store;
   now: () => number;
   verifyIdToken: (idToken: string) => Promise<VerifiedUser>;
-  userHasProfile: (uid: string) => Promise<boolean>;
+  /** Does users/{uid} exist? Read as the user, with their own ID token. */
+  userHasProfile: (uid: string, idToken: string) => Promise<boolean>;
   exchangeRefresh: (refreshToken: string) => Promise<FirebaseTokens>;
   /** Empty = any Google account that already has a profile in the app. */
   allowedEmails: string[];
@@ -59,7 +63,6 @@ export interface OAuthConfig {
 export const ACCESS_TTL_S = 3600;
 export const REFRESH_TTL_S = 60 * 24 * 3600;
 const CODE_TTL_MS = 5 * 60_000;
-const REFRESH_REUSE_GRACE_MS = 60_000;
 const LOGIN_FRESH_S = 10 * 60;
 export const SCOPE = "nutrition";
 
@@ -251,10 +254,6 @@ async function complete(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
   if (c.allowedEmails.length > 0 && !(user.email && c.allowedEmails.includes(user.email.toLowerCase()))) {
     return oauthError(403, "access_denied", "החשבון הזה לא מורשה לחיבור.");
   }
-  if (!(await c.userHasProfile(user.uid))) {
-    return oauthError(403, "access_denied", "לחשבון הזה אין נתונים באפליקציה. התחבר באפליקציה עם Google ואז נסה שוב.");
-  }
-
   // The refresh token must be real, and must belong to the user just verified.
   let tokens: FirebaseTokens;
   try {
@@ -264,26 +263,41 @@ async function complete(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
   }
   if (tokens.uid !== user.uid) return oauthError(401, "access_denied", "ההתחברות לא תואמת.");
 
-  const code = randomToken();
-  await c.store.putCode(sha256Hex(code), {
-    clientId: b.client_id, redirectUri, codeChallenge: challenge, resource: resourceUrl(c), scope: SCOPE,
-    uid: user.uid,
-    sealedFirebaseRefresh: seal(c.secret, tokens.refreshToken, `code:${user.uid}`),
-    expiresAt: c.now() + CODE_TTL_MS,
-  });
+  let hasProfile: boolean;
+  try {
+    hasProfile = await c.userHasProfile(user.uid, tokens.idToken);
+  } catch {
+    return oauthError(502, "server_error", "לא ניתן היה לבדוק את הפרופיל באפליקציה.");
+  }
+  if (!hasProfile) {
+    return oauthError(403, "access_denied", "לחשבון הזה אין נתונים באפליקציה. התחבר באפליקציה עם Google ואז נסה שוב.");
+  }
+
+  const rec: CodeRecord = {
+    clientId: b.client_id, redirectUri, codeChallenge: challenge,
+    fb: tokens.refreshToken, uid: user.uid, exp: c.now() + CODE_TTL_MS,
+  };
+  const code = seal(c.secret, JSON.stringify(rec), "code");
   return { status: 200, headers: NO_STORE, json: { redirect: withParams(redirectUri, { code, state }) } };
 }
 
 // ---- tokens ----
 
-async function issue(c: OAuthConfig, grantId: string): Promise<unknown> {
-  const access = randomToken();
-  const refresh = randomToken();
-  await Promise.all([
-    c.store.putToken(sha256Hex(access), { type: "access", grantId, expiresAt: c.now() + ACCESS_TTL_S * 1000 }),
-    c.store.putToken(sha256Hex(refresh), { type: "refresh", grantId, expiresAt: c.now() + REFRESH_TTL_S * 1000 }),
-  ]);
-  return { access_token: access, token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: refresh, scope: SCOPE };
+interface CodeRecord { clientId: string; redirectUri: string; codeChallenge: string; fb: string; uid: string; exp: number }
+interface TokenBody { k: "a" | "r"; uid: string; cid: string; fb: string; exp: number }
+
+const usedCodes = new Map<string, number>();
+const denied = new Set<string>(); // sha256(firebase refresh token): revoked or dead sessions
+
+function readSealed<T>(secret: string, value: string | undefined, aad: string): T | null {
+  if (!value) return null;
+  try { return JSON.parse(unseal(secret, value, aad)) as T; } catch { return null; }
+}
+
+function issue(c: OAuthConfig, uid: string, cid: string, fb: string): unknown {
+  const body = (k: "a" | "r", ttlS: number): string =>
+    seal(c.secret, JSON.stringify({ k, uid, cid, fb, exp: c.now() + ttlS * 1000 } satisfies TokenBody), k === "a" ? "access" : "refresh");
+  return { access_token: body("a", ACCESS_TTL_S), token_type: "Bearer", expires_in: ACCESS_TTL_S, refresh_token: body("r", REFRESH_TTL_S), scope: SCOPE };
 }
 
 async function token(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
@@ -294,46 +308,26 @@ async function token(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
     const code = first(b.code);
     const verifier = first(b.code_verifier);
     if (!code || !verifier) return oauthError(400, "invalid_request", "code and code_verifier are required");
-    const rec = await c.store.takeCode(sha256Hex(code));
-    if (!rec || rec.expiresAt < c.now()) return oauthError(400, "invalid_grant", "invalid or expired code");
+    const rec = readSealed<CodeRecord>(c.secret, code, "code");
+    const h = sha256Hex(code);
+    for (const [k, exp] of usedCodes) if (exp < c.now()) usedCodes.delete(k);
+    if (!rec || rec.exp < c.now() || usedCodes.has(h)) return oauthError(400, "invalid_grant", "invalid or expired code");
+    usedCodes.set(h, rec.exp); // single use (per instance; PKCE and the 5 min life cover the rest)
     if (first(b.client_id) !== rec.clientId || first(b.redirect_uri) !== rec.redirectUri) {
       return oauthError(400, "invalid_grant", "client or redirect_uri mismatch");
     }
     if (!pkceMatches(verifier, rec.codeChallenge)) return oauthError(400, "invalid_grant", "PKCE verification failed");
     if (!sameResource(first(b.resource), c)) return oauthError(400, "invalid_target", "unknown resource");
-
-    const grantId = randomUUID();
-    await c.store.putGrant(grantId, {
-      uid: rec.uid, clientId: rec.clientId,
-      // Re-sealed under the grant, so the code's binding does not follow it.
-      sealedFirebaseRefresh: seal(c.secret, unseal(c.secret, rec.sealedFirebaseRefresh, `code:${rec.uid}`), `grant:${grantId}`),
-      createdAt: c.now(), revoked: false,
-    });
-    return { status: 200, headers: NO_STORE, json: await issue(c, grantId) };
+    return { status: 200, headers: NO_STORE, json: issue(c, rec.uid, rec.clientId, rec.fb) };
   }
 
   if (grantType === "refresh_token") {
-    const presented = first(b.refresh_token);
-    if (!presented) return oauthError(400, "invalid_request", "refresh_token is required");
-    const hash = sha256Hex(presented);
-    const rec = await c.store.getToken(hash);
-    if (!rec || rec.type !== "refresh" || rec.expiresAt < c.now()) return oauthError(400, "invalid_grant", "invalid refresh token");
-    const grant = await c.store.getGrant(rec.grantId);
-    if (!grant || grant.revoked) return oauthError(400, "invalid_grant", "grant revoked");
-    if (first(b.client_id) && first(b.client_id) !== grant.clientId) return oauthError(400, "invalid_grant", "client mismatch");
-
-    if (rec.rotatedAt !== undefined) {
-      // Already exchanged. Within a short grace it is a retry (a lost response, a
-      // second tab); later than that it is a replay of a leaked token, so the
-      // whole grant goes.
-      if (c.now() - rec.rotatedAt > REFRESH_REUSE_GRACE_MS) {
-        await c.store.revokeGrant(rec.grantId);
-        return oauthError(400, "invalid_grant", "refresh token reuse detected; grant revoked");
-      }
-    } else {
-      await c.store.markRotated(hash, c.now());
+    const rec = readSealed<TokenBody>(c.secret, first(b.refresh_token), "refresh");
+    if (!rec || rec.k !== "r" || rec.exp < c.now() || denied.has(sha256Hex(rec.fb))) {
+      return oauthError(400, "invalid_grant", "invalid refresh token");
     }
-    return { status: 200, headers: NO_STORE, json: await issue(c, rec.grantId) };
+    if (first(b.client_id) && first(b.client_id) !== rec.cid) return oauthError(400, "invalid_grant", "client mismatch");
+    return { status: 200, headers: NO_STORE, json: issue(c, rec.uid, rec.cid, rec.fb) };
   }
 
   return oauthError(400, "unsupported_grant_type", "grant_type must be authorization_code or refresh_token");
@@ -341,51 +335,40 @@ async function token(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
 
 async function revoke(req: HttpReq, c: OAuthConfig): Promise<HttpRes> {
   const t = first(req.body?.token);
-  if (t) {
-    const rec = await c.store.getToken(sha256Hex(t));
-    // Revoking either token ends the whole grant: they share one Firebase session.
-    if (rec) await c.store.revokeGrant(rec.grantId);
-  }
+  const rec = readSealed<TokenBody>(c.secret, t, "refresh") ?? readSealed<TokenBody>(c.secret, t, "access");
+  if (rec) denied.add(sha256Hex(rec.fb));
   // RFC 7009: answer 200 whether or not the token was known.
   return { status: 200, headers: NO_STORE, json: {} };
 }
 
 // ---- authenticating an MCP request ----
 
-export interface Authenticated { grantId: string; uid: string; firebaseIdToken: string }
+export interface Authenticated { uid: string; firebaseIdToken: string }
 
 const idTokenCache = new Map<string, { idToken: string; exp: number }>();
 
 /** Resolves a bearer token to a user and a live Firebase ID token for them. */
 export async function authenticate(bearer: string | undefined, c: OAuthConfig): Promise<Authenticated | null> {
-  if (!bearer) return null;
-  const rec = await c.store.getToken(sha256Hex(bearer));
-  if (!rec || rec.type !== "access" || rec.expiresAt < c.now()) return null;
-  const grant = await c.store.getGrant(rec.grantId);
-  if (!grant || grant.revoked) return null;
+  const rec = readSealed<TokenBody>(c.secret, bearer, "access");
+  if (!rec || rec.k !== "a" || rec.exp < c.now()) return null;
+  const key = sha256Hex(rec.fb);
+  if (denied.has(key)) return null;
 
-  const cached = idTokenCache.get(rec.grantId);
-  if (cached && cached.exp > c.now() + 60_000) {
-    return { grantId: rec.grantId, uid: grant.uid, firebaseIdToken: cached.idToken };
-  }
+  const cached = idTokenCache.get(key);
+  if (cached && cached.exp > c.now() + 60_000) return { uid: rec.uid, firebaseIdToken: cached.idToken };
 
   let tokens: FirebaseTokens;
   try {
-    tokens = await c.exchangeRefresh(unseal(c.secret, grant.sealedFirebaseRefresh, `grant:${rec.grantId}`));
+    tokens = await c.exchangeRefresh(rec.fb);
   } catch (e) {
     // The user's Firebase session is gone (account disabled, sessions revoked):
-    // the grant cannot work any more, so end it instead of failing every call.
-    if (e instanceof FirebaseSessionError) await c.store.revokeGrant(rec.grantId);
+    // the grant cannot work any more.
+    if (e instanceof FirebaseSessionError) denied.add(key);
     return null;
   }
-  if (tokens.uid !== grant.uid) return null;
-  if (tokens.refreshToken !== unseal(c.secret, grant.sealedFirebaseRefresh, `grant:${rec.grantId}`)) {
-    await c.store.putGrant(rec.grantId, {
-      ...grant, sealedFirebaseRefresh: seal(c.secret, tokens.refreshToken, `grant:${rec.grantId}`),
-    });
-  }
-  idTokenCache.set(rec.grantId, { idToken: tokens.idToken, exp: c.now() + tokens.expiresInSec * 1000 });
-  return { grantId: rec.grantId, uid: grant.uid, firebaseIdToken: tokens.idToken };
+  if (tokens.uid !== rec.uid) return null;
+  idTokenCache.set(key, { idToken: tokens.idToken, exp: c.now() + tokens.expiresInSec * 1000 });
+  return { uid: rec.uid, firebaseIdToken: tokens.idToken };
 }
 
 /** The Firebase refresh token was rejected for good (not a transient failure). */
