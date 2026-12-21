@@ -9,8 +9,31 @@
       "codebase": "default",
       "runtime": "nodejs20",
       "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
+    },
+    {
+      "source": "functions-mcp",
+      "codebase": "mcp",
+      "runtime": "nodejs22",
+      "ignore": ["node_modules", ".git", "src", "test", "public", "*.log", ".test-build", "tsconfig*.json"],
+      "predeploy": ["npm --prefix \"$RESOURCE_DIR\" run build"]
     }
   ],
+  "hosting": {
+    "public": "functions-mcp/public",
+    "ignore": ["firebase.json", "**/.*", "**/node_modules/**"],
+    "rewrites": [
+      { "source": "/mcp", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/authorize", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/authorize/complete", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/token", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/register", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/revoke", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-protected-resource", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-protected-resource/**", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-authorization-server", "function": { "functionId": "mcp", "region": "europe-west1" } },
+      { "source": "/.well-known/oauth-authorization-server/**", "function": { "functionId": "mcp", "region": "europe-west1" } }
+    ]
+  },
   "emulators": {
     "auth": { "port": 9099 },
     "functions": { "port": 5001 },
