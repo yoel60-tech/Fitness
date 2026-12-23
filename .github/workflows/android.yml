@@ -15,6 +15,11 @@ on:
       - "debug.keystore"
       - ".github/workflows/android.yml"
   workflow_dispatch:
+    inputs:
+      application_id:
+        description: "Package name override (empty = version.properties)"
+        required: false
+        default: ""
 
 permissions:
   contents: write
@@ -50,9 +55,10 @@ jobs:
       - name: Build APKs
         env:
           BUILD_NUMBER: ${{ github.run_number }}
+          APPLICATION_ID: ${{ inputs.application_id }}
         run: |
           chmod +x gradlew
-          ./gradlew :app:assembleDebug :wear:assembleDebug --no-daemon
+          ./gradlew :app:assembleDebug :wear:assembleDebug --no-daemon ${APPLICATION_ID:+"-PapplicationId=$APPLICATION_ID"}
 
       - name: Collect APKs
         run: |

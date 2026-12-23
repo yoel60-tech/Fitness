@@ -2,24 +2,26 @@
 
 לפי הסדר. סימון `[ ]` = עדיין לא נעשה.
 
-## 0. לפני הכול — אם אתם משנים שם חבילה
-המשתמשים הקיימים (שנכנסו דרך כרטיס השם) מזוהים בחשבון אנונימי שקיים רק במכשיר.
-שם חבילה חדש = אפליקציה חדשה = הנתונים לא יופיעו.
+## 0. שם החבילה החדש: `com.baktana.fitness` — לעשות לפי הסדר
+שם חדש = אפליקציה חדשה בטלפון. המשתמשים הקיימים (כרטיס השם) מזוהים בחשבון אנונימי שקיים רק
+במכשיר, ולכן **לפני** שמתקינים את החדשה מחברים להם Google.
 
-- [ ] להתקין קודם את הגרסה החדשה **באותו שם חבילה** (`com.fitness.app`) מעל הקיימת.
-- [ ] בכל טלפון: הגדרות ← "חיבור חשבון Google".
-- [ ] רק אז להחליף שם, ולהתחבר באפליקציה החדשה עם אותו חשבון Google.
+- [ ] Firebase ← Project settings ← Add app ← Android: `com.baktana.fitness`, עם ה-SHA-1 של
+  `debug.keystore` (להתקנות ישירות): `keytool -list -v -keystore debug.keystore -storepass android`.
+- [ ] להוריד `google-services.json` מחדש (הוא כולל גם את השם הישן) ולעדכן את הסוד `GOOGLE_SERVICES_JSON`,
+  ואת הקובץ ב-`app/` וב-`wear/` אם בונים מקומית. **בלי זה הבנייה נכשלת.**
+- [ ] GitHub ← Actions ← "Android app" ← Run workflow מהענף החדש, עם `application_id` = `com.fitness.app`.
+  להתקין **מעל** הקיימת (לא להסיר). הזרימה מחליפה את ה-release `app-latest`.
+- [ ] בכל טלפון: הגדרות ← "חיבור חשבון Google". לוודא שההודעה "חשבון Google חובר" הופיעה.
+- [ ] רק אז להתקין את `com.baktana.fitness` (טלפון ושעון), להתחבר עם אותו חשבון Google, לבדוק שהיומן שם,
+  ולהסיר את הישנה. את הווידג'ט, האריח והסיבוכים בשעון מוסיפים מחדש.
 
-## 1. שם חבילה
-- [ ] לבחור שם (אי אפשר לשנות אחרי ההעלאה הראשונה). לבדוק שהוא פנוי:
-  `https://play.google.com/store/apps/details?id=<השם>` צריך להחזיר "לא נמצא".
-- [ ] לעדכן `applicationId` ב-`version.properties` (ואת `APP_ID` ב-`scripts/release.sh`).
-- [ ] Firebase ← Project settings ← Add app ← Android עם השם החדש, ולהוריד `google-services.json` חדש
-  (לתיקיות `app/` ו-`wear/`, ולסוד `GOOGLE_SERVICES_JSON` ב-GitHub).
-
-## 2. כתובת מייל
-- [ ] להחליף `CONTACT_EMAIL_TBD` ב-`TermsScreen.kt` וב-`web/delete-account.html`, ואז
-  `python3 scripts/build-privacy.py`. זרימת ה-release נכשלת בכוונה כל עוד זה לא נעשה.
+## 1. שם חבילה וכתובת מייל
+- [x] `applicationId=com.baktana.fitness` ב-`version.properties`; המייל `support.baktanaenglish@gmail.com`
+  במדיניות ובדף המחיקה.
+- [ ] לוודא שהשם פנוי: `https://play.google.com/store/apps/details?id=com.baktana.fitness`
+  צריך להחזיר "לא נמצא" (לא יכולתי לבדוק). אי אפשר לשנות אחרי ההעלאה הראשונה.
+- [ ] לוודא שתיבת `support.baktanaenglish@gmail.com` קיימת ונקראת — לשם יגיעו בקשות מחיקה.
 
 ## 3. שרת
 - [ ] Anthropic Console: להגדיר **תקרת הוצאה חודשית** והתראה. זו ההגנה האחרונה.

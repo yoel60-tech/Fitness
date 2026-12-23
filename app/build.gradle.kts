@@ -50,7 +50,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = appVersion("applicationId")
+        // -PapplicationId=... builds under another name, e.g. one last update
+        // for phones that still run com.fitness.app.
+        applicationId = (project.findProperty("applicationId") as String?) ?: appVersion("applicationId")
         minSdk = 26
         targetSdk = 36
         // Read from version.properties, which scripts/release.sh bumps, so

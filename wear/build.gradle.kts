@@ -45,7 +45,9 @@ android {
     compileSdk = 36
 
     defaultConfig {
-        applicationId = appVersion("applicationId")
+        // -PapplicationId=... builds under another name, e.g. one last update
+        // for phones that still run com.fitness.app.
+        applicationId = (project.findProperty("applicationId") as String?) ?: appVersion("applicationId")
         minSdk = 30
         targetSdk = 35
         // Same application as the phone, so Play needs a versionCode that never

@@ -31,7 +31,7 @@ private data class Block(val kind: Kind, val text: String)
 private const val UPDATED = "עודכן: 23 בדצמבר 2026"
 
 /** Shown in the policy, on the web pages and as the report address. */
-const val CONTACT_EMAIL = "CONTACT_EMAIL_TBD"
+const val CONTACT_EMAIL = "support.baktanaenglish@gmail.com"
 
 private val BLOCKS = listOf(
     Block(Kind.PART, "תנאי שימוש"),

@@ -17,8 +17,9 @@ if [ -z "$NOTES" ]; then
   exit 1
 fi
 
-# The Firebase app id for com.fitness.app, from app/google-services.json.
-APP_ID="1:634204552228:android:82b87f53e7b3a6bb8eecb1"
+# The Firebase app id of the package being distributed (mobilesdk_app_id in
+# app/google-services.json, under com.baktana.fitness).
+APP_ID="${FIREBASE_APP_ID:?Set FIREBASE_APP_ID to the Firebase app id of com.baktana.fitness}"
 test -n "${TESTERS:-}" || { echo "Set TESTERS to a comma-separated list of approved testers" >&2; exit 1; }
 APK="app/build/outputs/apk/debug/app-debug.apk"
 
