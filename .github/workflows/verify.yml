@@ -35,6 +35,17 @@ jobs:
           chmod +x gradlew
           ./gradlew :core:testDebugUnitTest :app:assembleDebug :wear:assembleDebug \
             :app:bundleRelease :wear:bundleRelease --no-daemon --continue 2>&1 | tee build.log
+      - name: Native libraries are 16 KB page aligned (Play requirement)
+        run: |
+          for aab in app/build/outputs/bundle/release/*.aab wear/build/outputs/bundle/release/*.aab; do
+            dir=$(mktemp -d); unzip -q "$aab" -d "$dir"
+            while IFS= read -r so; do
+              for align in $(readelf -lW "$so" | awk '$1=="LOAD"{print $NF}'); do
+                if (( align < 16384 )); then echo "::error::$aab: ${so#$dir/} aligned to $align"; exit 1; fi
+              done
+              echo "ok ${so#$dir/}"
+            done < <(find "$dir" -path '*/lib/*64*/*.so')
+          done
       - name: Surface errors
         if: failure()
         run: |
