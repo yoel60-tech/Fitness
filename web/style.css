@@ -1,0 +1,6 @@
+body { font-family: system-ui, sans-serif; line-height: 1.6; max-width: 42rem; margin: 0 auto; padding: 1.5rem; color: #1b1f1d; background: #fff; }
+h1 { font-size: 1.6rem; } h2 { margin-top: 2rem; } h3 { margin-top: 1.4rem; }
+button { font: inherit; padding: .7rem 1.2rem; border-radius: .6rem; border: 1px solid #888; background: #f4f4f4; cursor: pointer; }
+button.danger { background: #b3261e; border-color: #b3261e; color: #fff; }
+#status { font-weight: 600; }
+@media (prefers-color-scheme: dark) { body { background: #121513; color: #e3e8e4; } a { color: #6edba6; } button { background: #222824; color: #e3e8e4; } }

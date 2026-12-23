@@ -83,7 +83,13 @@ class MainActivity : ComponentActivity() {
         // Where the notification wants us, if we were opened by one. Read once
         // here rather than in composition so a configuration change doesn't
         // navigate a second time.
-        val openRoute = intent?.getStringExtra(EXTRA_OPEN_ROUTE)
+        // Health Connect's "why does this app want this" link lands on the policy.
+        val openRoute = when (intent?.action) {
+            "androidx.health.ACTION_SHOW_PERMISSIONS_RATIONALE",
+            "android.intent.action.VIEW_PERMISSION_USAGE",
+            -> Routes.TERMS
+            else -> intent?.getStringExtra(EXTRA_OPEN_ROUTE)
+        }
 
         setContent {
             FitnessTheme {
@@ -108,7 +114,9 @@ private fun FitnessNavHost(container: AppContainer, openRoute: String? = null) {
     // Opened from a notification. Guarded on the start destination so a
     // signed-out user is not dropped past the auth screen.
     LaunchedEffect(openRoute) {
-        if (openRoute != null && start != Routes.AUTH) navController.navigate(openRoute)
+        if (openRoute != null && (start != Routes.AUTH || openRoute == Routes.TERMS)) {
+            navController.navigate(openRoute)
+        }
     }
 
     NavHost(navController = navController, startDestination = start) {

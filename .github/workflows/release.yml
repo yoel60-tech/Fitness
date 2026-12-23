@@ -15,6 +15,12 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+      - name: Nothing left to fill in
+        run: |
+          python3 scripts/build-privacy.py --check
+          if grep -rn "CONTACT_EMAIL_TBD" app/src web; then
+            echo "::error::The contact e-mail is still a placeholder"; exit 1
+          fi
       - uses: actions/setup-java@v4
         with:
           distribution: temurin

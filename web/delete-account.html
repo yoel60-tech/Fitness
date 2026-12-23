@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
+<title>מחיקת חשבון — מעקב תזונה</title><link rel="stylesheet" href="style.css"></head>
+<body>
+<h1>מחיקת חשבון — מעקב תזונה (Fitness)</h1>
+<p>מחיקה לצמיתות של ההתחברות, הפרופיל, יומן האכילה, המדידות, האימונים וימי הפינוק. אי אפשר לשחזר.</p>
+<p>אם נשארים בני משפחה אחרים, המנות ברשימה המשותפת נשארות להם בלי המזהה שלך. אם היית לבד במשפחה, גם היא נמחקת.</p>
+<p>באפליקציה: הגדרות ← "מחיקת חשבון וכל הנתונים".</p>
+
+<h2>מחיקה מכאן</h2>
+<p><button id="signin" type="button">התחברות עם Google</button></p>
+<p id="who" hidden></p>
+<p><button id="delete" class="danger" type="button" hidden>מחיקת החשבון לצמיתות</button></p>
+<p id="status" role="status"></p>
+
+<p>אי אפשר להתחבר, או שהחשבון לא חובר ל-Google? כתבו אל
+<a href="mailto:CONTACT_EMAIL_TBD">CONTACT_EMAIL_TBD</a> מהכתובת של החשבון, ונמחק תוך 30 יום.</p>
+<p><a href="privacy.html">מדיניות פרטיות</a></p>
+
+<!-- Served by Firebase Hosting, which also supplies the project configuration. -->
+<script src="/__/firebase/10.14.1/firebase-app-compat.js"></script>
+<script src="/__/firebase/10.14.1/firebase-auth-compat.js"></script>
+<script src="/__/firebase/10.14.1/firebase-functions-compat.js"></script>
+<script src="/__/firebase/init.js"></script>
+<script>
+  const $ = id => document.getElementById(id);
+  const say = text => { $('status').textContent = text; };
+  const auth = firebase.auth();
+
+  auth.onAuthStateChanged(user => {
+    $('signin').hidden = !!user;
+    $('delete').hidden = !user;
+    $('who').hidden = !user;
+    $('who').textContent = user ? 'מחובר: ' + user.email : '';
+  });
+  $('signin').onclick = () => auth.signInWithPopup(new firebase.auth.GoogleAuthProvider())
+    .catch(() => say('ההתחברות לא הצליחה. נסו שוב.'));
+  $('delete').onclick = async () => {
+    if (!confirm('למחוק לצמיתות את החשבון וכל הנתונים?')) return;
+    $('delete').disabled = true;
+    say('מוחק…');
+    try {
+      await firebase.app().functions('europe-west1').httpsCallable('deleteAccount')();
+      await auth.signOut();
+      say('החשבון וכל הנתונים נמחקו.');
+    } catch (e) {
+      say('המחיקה לא הושלמה. נסו שוב.');
+    }
+    $('delete').disabled = false;
+  };
+</script>
+</body>
+</html>

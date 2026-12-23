@@ -25,6 +25,8 @@ jobs:
           distribution: temurin
           java-version: "17"
       - uses: gradle/actions/setup-gradle@v4
+      - name: Public privacy page matches the text in the app
+        run: python3 scripts/build-privacy.py --check
       - name: Placeholder google-services.json
         run: python3 scripts/ci-google-services.py
       - name: Unit tests, debug APKs and release bundles

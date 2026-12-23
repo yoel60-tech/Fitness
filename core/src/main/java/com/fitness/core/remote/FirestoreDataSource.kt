@@ -538,6 +538,11 @@ class FirestoreDataSource(
             ?: error("parseMeal returned an unexpected shape")
     }
 
+    /** Erases the signed-in user's account and data on the server. */
+    suspend fun deleteAccount() {
+        functions.getHttpsCallable("deleteAccount").call().await()
+    }
+
     suspend fun createFamily(name: String): String {
         val raw = functions.getHttpsCallable("createFamily")
             .call(mapOf("name" to name)).await().getData()

@@ -1,6 +1,7 @@
 package com.fitness.app.feature.settings
 
 import android.Manifest
+import android.app.ActivityManager
 import android.content.Context
 import android.content.Intent
 import android.os.Build
@@ -108,6 +109,8 @@ import com.fitness.app.ui.theme.Space
 import com.fitness.app.ui.theme.Tier
 import com.fitness.core.AppContainer
 import com.fitness.core.model.Profile
+import com.fitness.core.model.DailySummary
+import com.fitness.core.sync.WearSync
 import com.fitness.core.util.DateTimes
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -287,6 +290,28 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Deletes the account on the server, blanks the watch, then wipes this app's
+     * storage — which also closes the app.
+     */
+    fun deleteAccount() {
+        _state.update { it.copy(deleting = true) }
+        viewModelScope.launch {
+            runCatching { container.remote.deleteAccount() }
+                .onSuccess {
+                    runCatching { WearSync.push(appContext, DailySummary.empty("")) }
+                    runCatching { WearSync.pushSavedEntries(appContext, emptyList()) }
+                    runCatching { container.remote.signOut() }
+                    appContext.getSystemService(ActivityManager::class.java).clearApplicationUserData()
+                }
+                .onFailure {
+                    _state.update {
+                        it.copy(deleting = false, message = "המחיקה לא הושלמה. בדוק חיבור ונסה שוב.")
+                    }
+                }
+        }
+    }
+
     fun signOut(onDone: () -> Unit) {
         container.remote.signOut()
         onDone()
@@ -310,6 +335,7 @@ data class SettingsState(
     val fatGoal: String = "",
     val hasFamily: Boolean = false,
     val anonymous: Boolean = false,
+    val deleting: Boolean = false,
     val inviteCode: String? = null,
     val exporting: Boolean = false,
     val message: String? = null,
@@ -337,6 +363,7 @@ fun SettingsScreen(
     val clipboard = LocalClipboardManager.current
     val snackbarHostState = remember { SnackbarHostState() }
     var confirmSignOut by remember { mutableStateOf(false) }
+    var confirmDelete by remember { mutableStateOf(false) }
     var showExportRange by remember { mutableStateOf(false) }
 
     LaunchedEffect(Unit) { viewModel.load() }
@@ -662,6 +689,17 @@ fun SettingsScreen(
                 ),
             ) { Text("התנתקות") }
 
+            TextButton(
+                onClick = { confirmDelete = true },
+                enabled = !state.deleting,
+                modifier = Modifier.fillMaxWidth().padding(top = Space.x2),
+            ) {
+                Text(
+                    if (state.deleting) "מוחק…" else "מחיקת חשבון וכל הנתונים",
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
+
             Text(
                 text = "גרסה $version",
                 style = MaterialTheme.typography.labelSmall,
@@ -678,6 +716,32 @@ fun SettingsScreen(
         ExportRangeDialog(
             onDismiss = { showExportRange = false },
             onConfirm = { from, to -> viewModel.exportBetween(context, from, to) },
+        )
+    }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            shape = FitnessShape.hero,
+            title = { Text("למחוק את החשבון?") },
+            text = {
+                Text(
+                    "היומן, המדידות, האימונים והפרופיל יימחקו לצמיתות, בלי אפשרות שחזור. " +
+                        "אם יש בני משפחה נוספים, המנות המשותפות יישארו להם. " +
+                        "בסיום האפליקציה תיסגר.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirmDelete = false
+                    viewModel.deleteAccount()
+                }) {
+                    Text("מחק לצמיתות", color = MaterialTheme.colorScheme.error)
+                }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("ביטול") }
+            },
         )
     }
 
