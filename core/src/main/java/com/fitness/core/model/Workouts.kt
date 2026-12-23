@@ -61,6 +61,9 @@ data class StrengthWorkout(
     val distanceKm: Double? = null,
     val videoUrl: String? = null,
     val videoDurationSeconds: Int? = null,
+    /** Reported by another app, or estimated from its duration. Display only. */
+    val caloriesBurned: Int? = null,
+    val caloriesEstimated: Boolean = false,
 ) {
     val setCount: Int get() = exercises.sumOf { it.sets.size }
     val volume: Double? get() = exercises.flatMap { it.sets }.mapNotNull { it.volume }

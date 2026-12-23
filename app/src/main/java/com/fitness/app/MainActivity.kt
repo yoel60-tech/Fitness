@@ -34,6 +34,8 @@ import com.fitness.app.feature.saveditems.SavedItemsViewModel
 import com.fitness.app.feature.settings.SettingsScreen
 import com.fitness.app.feature.settings.SettingsViewModel
 import com.fitness.app.feature.terms.TermsScreen
+import com.fitness.app.feature.workouts.ExternalWorkoutPrompt
+import com.fitness.app.feature.workouts.externalWorkoutFrom
 import com.fitness.app.feature.today.TodayScreen
 import com.fitness.app.feature.today.TodayViewModel
 import com.fitness.app.reminder.MeasurementReminder
@@ -91,9 +93,12 @@ class MainActivity : ComponentActivity() {
             else -> intent?.getStringExtra(EXTRA_OPEN_ROUTE)
         }
 
+        val externalWorkout = externalWorkoutFrom(intent)
+
         setContent {
             FitnessTheme {
                 FitnessNavHost(container, openRoute)
+                externalWorkout?.let { ExternalWorkoutPrompt(container, it) }
             }
         }
     }

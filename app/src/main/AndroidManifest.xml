@@ -47,6 +47,17 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="fitness" android:host="join" />
             </intent-filter>
+
+            <!--
+              A finished workout from another app:
+              fitness://workout?minutes=12&kcal=95&id=...  (always confirmed by the user)
+            -->
+            <intent-filter android:autoVerify="false">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="fitness" android:host="workout" />
+            </intent-filter>
         </activity>
 
         <!--

@@ -93,6 +93,7 @@ import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.fitness.app.WatchFeed
+import com.fitness.core.model.StrengthWorkout
 import com.fitness.app.health.BurnSummary
 import com.fitness.app.health.HealthDataSource
 import com.fitness.app.ui.components.AuroraBackground
@@ -184,6 +185,22 @@ class TodayViewModel(
      */
     private val _burn = MutableStateFlow<BurnSummary?>(null)
     val burn: StateFlow<BurnSummary?> = _burn
+
+    /**
+     * Workouts on the shown day that arrived with a calorie figure. Kept apart
+     * from the Health Connect number: a watch worn during the workout has
+     * already counted it, and adding the two would count it twice.
+     */
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val reportedWorkouts: StateFlow<List<StrengthWorkout>> = _date
+        .flatMapLatest { shown ->
+            container.workouts.workouts(userId, 50)
+                .map { page ->
+                    page.items.filter { it.date == shown.toString() && it.caloriesBurned != null }
+                }
+                .catch { emit(emptyList()) }
+        }
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /** Null until the profile loads; saved meals live under the family document. */
     private val familyId = MutableStateFlow<String?>(null)
@@ -548,6 +565,7 @@ fun TodayScreen(
     val quickAdd by viewModel.quickAdd.collectAsStateWithLifecycle()
     val nowUsually by viewModel.nowUsually.collectAsStateWithLifecycle()
     val burn by viewModel.burn.collectAsStateWithLifecycle()
+    val reported by viewModel.reportedWorkouts.collectAsStateWithLifecycle()
 
     val listState = rememberLazyListState()
     val snackbarHostState = remember { SnackbarHostState() }
@@ -721,6 +739,7 @@ fun TodayScreen(
                 // goal above. Absent entirely rather than shown as a zero when
                 // Health Connect has nothing to say.
                 burn?.let { item { BurnRow(burn = it, consumed = summary.calories) } }
+                if (reported.isNotEmpty()) item { ReportedWorkoutsCard(reported) }
 
                 if (!quickAdd.isEmpty || nowUsually.isNotEmpty()) {
                     item {
@@ -1487,6 +1506,41 @@ private fun BurnRow(burn: BurnSummary, consumed: Int) {
                     BurnStat(label = "צעדים", value = formatCalories(burn.steps))
                 }
             }
+        }
+    }
+}
+
+@Composable
+private fun ReportedWorkoutsCard(workouts: List<StrengthWorkout>) {
+    FitnessCard(
+        modifier = Modifier.fillMaxWidth(),
+        container = Tier.content,
+        shape = FitnessShape.item,
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = Space.x4, vertical = Space.x3),
+        ) {
+            workouts.forEach { workout ->
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                ) {
+                    Text(workout.name, style = MaterialTheme.typography.bodyMedium)
+                    Text(
+                        "${workout.caloriesBurned} קק\"ל" +
+                            if (workout.caloriesEstimated) " (הערכה)" else "",
+                        style = MaterialTheme.typography.titleSmall,
+                    )
+                }
+            }
+            Text(
+                "להצגה בלבד. אם ענדת שעון באימון, ייתכן שזה כבר נכלל בנתוני השריפה.",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+                modifier = Modifier.padding(top = Space.x1),
+            )
         }
     }
 }

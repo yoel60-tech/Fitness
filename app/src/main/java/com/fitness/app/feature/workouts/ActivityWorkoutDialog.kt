@@ -1,5 +1,6 @@
 package com.fitness.app.feature.workouts
 
+import com.fitness.core.repository.ACTIVITY_EXTERNAL
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -75,7 +76,15 @@ fun ActivityWorkoutCard(workout: StrengthWorkout, onEdit: () -> Unit, onDelete: 
     val uri = LocalUriHandler.current
     Card(Modifier.fillMaxWidth()) { Column(Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
         Text(workout.name, style = MaterialTheme.typography.titleLarge)
-        Text("${workout.date} · ${if (workout.activityType == "walking") "הליכה" else "YouTube"}")
+        val kind = when (workout.activityType) {
+            "walking" -> "הליכה"
+            ACTIVITY_EXTERNAL -> "מאפליקציה אחרת"
+            else -> "YouTube"
+        }
+        Text("${workout.date} · $kind")
+        workout.caloriesBurned?.let {
+            Text("$it קלוריות" + if (workout.caloriesEstimated) " (הערכה)" else "")
+        }
         Text("${display(workout.durationMinutes)} דקות", style = MaterialTheme.typography.headlineSmall)
         workout.distanceKm?.let { Text("${display(it)} ק״מ") }
         workout.videoDurationSeconds?.let { Text("משך הסרטון: ${it / 60}:${(it % 60).toString().padStart(2, '0')}", style = MaterialTheme.typography.bodySmall) }
@@ -83,7 +92,9 @@ fun ActivityWorkoutCard(workout: StrengthWorkout, onEdit: () -> Unit, onDelete: 
             OutlinedButton(onClick = { uri.openUri(url) }) { Text("פתח את הסרטון") }
         }
         Row {
-            TextButton(onClick = onEdit) { Text("עריכת האימון") }
+            // The edit dialog is built for walking and videos; a reported
+            // workout is deleted and sent again instead.
+            if (workout.activityType != ACTIVITY_EXTERNAL) TextButton(onClick = onEdit) { Text("עריכת האימון") }
             TextButton(onClick = onDelete) { Text("מחיקה") }
         }
     } }
