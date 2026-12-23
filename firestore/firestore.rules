@@ -40,7 +40,9 @@ service cloud.firestore {
       allow list: if isSelf(uid) || (signedIn()
         && myFamilyId() != null
         && resource.data.familyId == myFamilyId());
-      allow create: if isSelf(uid);
+      // familyId must not arrive with the new document either, or anyone could
+      // create their profile already inside another family.
+      allow create: if isSelf(uid) && !('familyId' in request.resource.data);
       // familyId is set by Cloud Functions only — a client must not grant
       // itself membership by writing this field.
       allow update: if isSelf(uid)

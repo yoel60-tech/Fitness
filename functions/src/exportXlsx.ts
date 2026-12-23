@@ -1,8 +1,7 @@
 import { getFirestore, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
 import * as XLSX from "xlsx";
-
-const REGION = "europe-west1";
+import { callableOptions } from "./usage";
 
 /** Local calendar day for a timestamp, in the user's timezone. */
 function dayKey(date: Date, timeZone: string): string {
@@ -26,7 +25,7 @@ function timeLabel(date: Date, timeZone: string): string {
  * Builds an .xlsx of the caller's own meals and returns it base64-encoded.
  * A month of entries is a few KB, comfortably inside the callable size limit.
  */
-export const exportXlsx = onCall({ region: REGION }, async (request) => {
+export const exportXlsx = onCall(callableOptions, async (request) => {
   const uid = request.auth?.uid;
   if (!uid) throw new HttpsError("unauthenticated", "Sign in first");
 

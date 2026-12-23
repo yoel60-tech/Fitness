@@ -2,10 +2,11 @@ import { defineSecret } from 'firebase-functions/params';
 import { HttpsError, onCall } from 'firebase-functions/v2/https';
 import { getFirestore } from 'firebase-admin/firestore';
 import { durationSeconds, videoId } from './youtubeMetadata';
+import { callableOptions, spendQuota } from './usage';
 
 const key = defineSecret('YOUTUBE_API_KEY');
 
-export const youtubeWorkoutMetadata = onCall({region: 'europe-west1', secrets: [key], timeoutSeconds: 30}, async request => {
+export const youtubeWorkoutMetadata = onCall({...callableOptions, secrets: [key], timeoutSeconds: 30}, async request => {
   if (!request.auth?.uid) throw new HttpsError('unauthenticated', 'Sign in first');
   const id = videoId(String(request.data?.url ?? '').slice(0, 2000));
   if (!id) throw new HttpsError('invalid-argument', 'Invalid YouTube video link');
@@ -14,6 +15,7 @@ export const youtubeWorkoutMetadata = onCall({region: 'europe-west1', secrets: [
   if (cached && Date.now() - Number(cached.fetchedAt) < 86400000) {
     return {title: cached.title, url: cached.url, durationSeconds: cached.durationSeconds};
   }
+  await spendQuota(request.auth.uid, 'video');
   const params = new URLSearchParams({part: 'snippet,contentDetails', id, key: key.value()});
   const response = await fetch('https://www.googleapis.com/youtube/v3/videos?' + params, {signal: AbortSignal.timeout(15000)});
   if (!response.ok) throw new HttpsError('unavailable', 'Video lookup unavailable');

@@ -1,8 +1,8 @@
 import Anthropic from "@anthropic-ai/sdk";
 import { defineSecret } from "firebase-functions/params";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { callableOptions, spendQuota } from "./usage";
 
-const REGION = "europe-west1";
 const MODEL = process.env.CLAUDE_MODEL ?? "claude-opus-5";
 
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
@@ -51,7 +51,7 @@ const CONVERSION_SCHEMA = {
 const MIN_CONFIDENCE = 0.4;
 
 export const unitConversion = onCall(
-  { secrets: [anthropicApiKey], region: REGION },
+  { ...callableOptions, secrets: [anthropicApiKey], maxInstances: 5 },
   async (request) => {
     if (!request.auth?.uid) throw new HttpsError("unauthenticated", "Sign in first");
 
@@ -63,6 +63,8 @@ export const unitConversion = onCall(
       throw new HttpsError("invalid-argument", "Missing 'food', 'fromUnit' or 'toUnit'");
     }
     if (fromUnit === toUnit) return { factor: 1, confidence: 1 };
+
+    await spendQuota(request.auth.uid, "text");
 
     const anthropic = new Anthropic({ apiKey: anthropicApiKey.value() });
 

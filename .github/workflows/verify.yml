@@ -52,3 +52,12 @@ jobs:
           npm ci
           npm run build
           npm test
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "21"
+      - name: Security rules and server tests on the Firebase emulators
+        run: |
+          npx --yes firebase-tools@14 emulators:exec --only firestore,auth --project demo-fitness \
+            "node --test --test-concurrency=1 firestore/*.rules.test.mjs $(ls functions/test/*.test.cjs 2>/dev/null | tr '\n' ' ')"

@@ -3,6 +3,7 @@ import { HttpsError, onCall } from "firebase-functions/v2/https";
 import { defineSecret } from "firebase-functions/params";
 import { MEAL_SCHEMA, SYSTEM_PROMPT } from "./prompt";
 import { normalizeParseResult } from "./normalize";
+import { callableOptions, spendQuota } from "./usage";
 
 // The key is stored in Secret Manager, never in the app or in source.
 const anthropicApiKey = defineSecret("ANTHROPIC_API_KEY");
@@ -23,7 +24,7 @@ interface Turn {
  * Claude key stays server-side.
  */
 export const parseMeal = onCall(
-  { secrets: [anthropicApiKey], region: "europe-west1" },
+  { ...callableOptions, secrets: [anthropicApiKey], maxInstances: 10 },
   async (request) => {
     if (!request.auth) {
       throw new HttpsError("unauthenticated", "Sign in first");
@@ -42,6 +43,8 @@ export const parseMeal = onCall(
       .filter((t: Turn) => t && (t.role === "user" || t.role === "assistant"))
       .slice(-6)
       .map((t: Turn) => ({ role: t.role, content: String(t.content).slice(0, 2000) }));
+
+    await spendQuota(request.auth.uid, "text");
 
     const anthropic = new Anthropic({ apiKey: anthropicApiKey.value() });
 

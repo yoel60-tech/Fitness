@@ -1,7 +1,8 @@
 import { getFirestore, FieldValue, Timestamp } from "firebase-admin/firestore";
 import { HttpsError, onCall } from "firebase-functions/v2/https";
+import { randomInt } from "node:crypto";
+import { callableOptions, spendQuota } from "./usage";
 
-const REGION = "europe-west1";
 const INVITE_TTL_DAYS = 7;
 
 /**
@@ -20,12 +21,12 @@ function generateCode(length = 6): string {
   const alphabet = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
   let code = "";
   for (let i = 0; i < length; i++) {
-    code += alphabet[Math.floor(Math.random() * alphabet.length)];
+    code += alphabet[randomInt(alphabet.length)];
   }
   return code;
 }
 
-export const createFamily = onCall({ region: REGION }, async (request) => {
+export const createFamily = onCall(callableOptions, async (request) => {
   const uid = requireAuth(request.auth?.uid);
   const name = String(request.data?.name ?? "").trim();
   if (!name) throw new HttpsError("invalid-argument", "Missing family name");
@@ -49,7 +50,7 @@ export const createFamily = onCall({ region: REGION }, async (request) => {
   return { familyId: familyRef.id };
 });
 
-export const createInvite = onCall({ region: REGION }, async (request) => {
+export const createInvite = onCall(callableOptions, async (request) => {
   const uid = requireAuth(request.auth?.uid);
   const db = getFirestore();
 
@@ -81,10 +82,12 @@ export const createInvite = onCall({ region: REGION }, async (request) => {
   throw new HttpsError("internal", "Could not allocate an invite code");
 });
 
-export const redeemInvite = onCall({ region: REGION }, async (request) => {
+export const redeemInvite = onCall(callableOptions, async (request) => {
   const uid = requireAuth(request.auth?.uid);
   const code = String(request.data?.code ?? "").trim().toUpperCase();
   if (!code) throw new HttpsError("invalid-argument", "Missing code");
+  // Stops anyone from guessing their way into a stranger's family.
+  await spendQuota(uid, "invite");
 
   const db = getFirestore();
   const inviteRef = db.collection("invites").doc(code);
