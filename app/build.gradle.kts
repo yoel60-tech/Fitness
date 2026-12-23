@@ -27,7 +27,7 @@ android {
     defaultConfig {
         applicationId = "com.fitness.app"
         minSdk = 26
-        targetSdk = 35
+        targetSdk = 36
         // Read from version.properties, which scripts/release.sh bumps, so
         // every distributed build is distinguishable on the phone.
         versionCode = appVersion("versionCode").toInt()
