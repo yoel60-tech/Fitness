@@ -48,24 +48,6 @@ class FirestoreDataSource(
     // ---- auth ----
 
     /**
-     * Private-family sign-in: no real identity check, just "which of us is
-     * this device". Firebase Auth still issues a real uid, so security rules
-     * keep working exactly as if this were Google Sign-In.
-     */
-    suspend fun signInAs(displayName: String): String {
-        val existingUid = FirebaseProvider.auth.currentUser?.uid
-        val uid = existingUid ?: FirebaseProvider.auth.signInAnonymously().await()
-            .user?.uid ?: error("Sign-in returned no user")
-
-        firestore.collection("users").document(uid).set(
-            mapOf("displayName" to displayName),
-            SetOptions.merge(),
-        ).await()
-
-        return uid
-    }
-
-    /**
      * Google sign-in. An anonymous session is upgraded in place (same uid), so
      * meals already saved on this device stay with the account. If the Google
      * account was already used on another device, we sign in to it instead.
@@ -92,6 +74,21 @@ class FirestoreDataSource(
             ).await()
         }
         return user.uid
+    }
+
+    /** True for the accounts made by the old name cards, which have no Google login. */
+    val isAnonymous: Boolean get() = FirebaseProvider.auth.currentUser?.isAnonymous == true
+
+    /**
+     * Attaches Google to the current account and nothing else: it fails when
+     * that Google account already has its own data, rather than switching to it
+     * and leaving this device's meals behind.
+     */
+    suspend fun linkGoogle(idToken: String) {
+        val current = FirebaseProvider.auth.currentUser ?: error("Not signed in")
+        current.linkWithCredential(
+            com.google.firebase.auth.GoogleAuthProvider.getCredential(idToken, null),
+        ).await()
     }
 
     fun signOut() = FirebaseProvider.auth.signOut()

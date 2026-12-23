@@ -263,6 +263,7 @@ private fun FitnessNavHost(container: AppContainer, openRoute: String? = null) {
                 onBack = { navController.popBackStack() },
                 onOpenMeasurements = { navController.navigate(Routes.MEASUREMENTS) },
                 onOpenTerms = { navController.navigate(Routes.TERMS) },
+                onOpenFamily = { navController.navigate(Routes.FAMILY) },
                 onSignedOut = {
                     navController.navigate(Routes.AUTH) {
                         popUpTo(0) { inclusive = true }

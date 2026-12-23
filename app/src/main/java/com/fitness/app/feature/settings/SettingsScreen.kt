@@ -80,6 +80,10 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.fitness.app.feature.auth.googleWebClientId
+import com.fitness.app.feature.auth.pickGoogleAccount
+import com.google.firebase.auth.FirebaseAuthUserCollisionException
 import com.fitness.app.health.HEALTH_PERMISSIONS
 import com.fitness.app.health.HealthAvailability
 import com.fitness.app.health.HealthDataSource
@@ -137,6 +141,7 @@ class SettingsViewModel(
                     carbGoal = profile?.dailyCarbGoal?.toString() ?: "",
                     fatGoal = profile?.dailyFatGoal?.toString() ?: "",
                     hasFamily = profile?.familyId != null,
+                    anonymous = container.remote.isAnonymous,
                     weight = profile?.weightKg?.let(::formatWeight) ?: "",
                     height = profile?.heightCm?.toString() ?: "",
                     birthYear = profile?.birthYear?.toString() ?: "",
@@ -262,6 +267,26 @@ class SettingsViewModel(
         })
     }
 
+    fun linkGoogle(activity: Context) {
+        val webClientId = googleWebClientId(activity) ?: run {
+            _state.update { it.copy(message = "החיבור לגוגל לא הוגדר בגרסה הזאת") }
+            return
+        }
+        viewModelScope.launch {
+            runCatching { container.remote.linkGoogle(pickGoogleAccount(activity, webClientId).idToken) }
+                .onSuccess { _state.update { it.copy(anonymous = false, message = "חשבון Google חובר") } }
+                .onFailure { e ->
+                    if (e is GetCredentialCancellationException) return@onFailure
+                    val text = if (e is FirebaseAuthUserCollisionException) {
+                        "לחשבון Google הזה כבר יש נתונים משלו. בחר חשבון אחר."
+                    } else {
+                        "החיבור נכשל. נסה שוב."
+                    }
+                    _state.update { it.copy(message = text) }
+                }
+        }
+    }
+
     fun signOut(onDone: () -> Unit) {
         container.remote.signOut()
         onDone()
@@ -284,6 +309,7 @@ data class SettingsState(
     val carbGoal: String = "",
     val fatGoal: String = "",
     val hasFamily: Boolean = false,
+    val anonymous: Boolean = false,
     val inviteCode: String? = null,
     val exporting: Boolean = false,
     val message: String? = null,
@@ -302,6 +328,7 @@ fun SettingsScreen(
     onBack: () -> Unit,
     onOpenMeasurements: () -> Unit,
     onOpenTerms: () -> Unit,
+    onOpenFamily: () -> Unit,
     onSignedOut: () -> Unit,
 ) {
     val state by viewModel.state.collectAsStateWithLifecycle()
@@ -585,6 +612,31 @@ fun SettingsScreen(
                 ) { Text("טווח תאריכים…") }
             }
 
+            if (state.anonymous) {
+                SectionCard("שמירת הנתונים") {
+                    Text(
+                        "החשבון הזה קיים רק במכשיר הזה. חבר חשבון Google כדי שלא יאבד.",
+                        style = MaterialTheme.typography.bodySmall,
+                    )
+                    Button(
+                        onClick = { viewModel.linkGoogle(context) },
+                        modifier = Modifier.fillMaxWidth().padding(top = Space.x2),
+                        shape = FitnessShape.button,
+                    ) { Text("חיבור חשבון Google") }
+                }
+            }
+
+            if (!state.hasFamily) {
+                OutlinedButton(
+                    onClick = onOpenFamily,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = Space.x6)
+                        .height(52.dp),
+                    shape = FitnessShape.button,
+                ) { Text("יצירת משפחה או הצטרפות עם קוד") }
+            }
+
             OutlinedButton(
                 onClick = onOpenTerms,
                 modifier = Modifier
@@ -634,7 +686,15 @@ fun SettingsScreen(
             onDismissRequest = { confirmSignOut = false },
             shape = FitnessShape.hero,
             title = { Text("להתנתק?") },
-            text = { Text("תצטרך לבחור מי אתה שוב בפעם הבאה.") },
+            text = {
+                Text(
+                    if (state.anonymous) {
+                        "החשבון לא מחובר ל-Google: אחרי התנתקות לא תהיה דרך לחזור לנתונים."
+                    } else {
+                        "תצטרך להתחבר שוב בפעם הבאה."
+                    },
+                )
+            },
             confirmButton = {
                 TextButton(onClick = {
                     confirmSignOut = false
