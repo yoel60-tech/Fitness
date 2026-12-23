@@ -60,23 +60,53 @@ class MainActivity : ComponentActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
-        setContent { WearApp() }
+        val open = intent?.getStringExtra(EXTRA_OPEN)
+        setContent { WearApp(startOnYesterday = open == OPEN_YESTERDAY) }
+    }
+
+    companion object {
+        /** Set by the tile to land straight on a list. */
+        const val EXTRA_OPEN = "open"
+        const val OPEN_YESTERDAY = "yesterday"
     }
 }
 
 @Composable
-private fun WearApp() {
+private fun WearApp(startOnYesterday: Boolean) {
     val context = LocalContext.current
     var summary by remember { mutableStateOf(DailySummary.empty("")) }
     var status by remember { mutableStateOf<String?>(null) }
     var savedMeals by remember { mutableStateOf<List<WearSync.WatchMeal>>(emptyList()) }
     var showMeals by remember { mutableStateOf(false) }
+    var yesterday by remember { mutableStateOf("" to emptyList<WearSync.WatchEntry>()) }
+    var showYesterday by remember { mutableStateOf(startOnYesterday) }
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
 
     LaunchedEffect(Unit) {
         summary = latestSummary(context)
         savedMeals = latestSavedMeals(context)
+        yesterday = latestYesterday(context)
+        // The answer arrives as data changes, picked up by the listener below.
+        runCatching { send(context, WearSync.PATH_REFRESH, "") }
+    }
+
+    // Only if it really is yesterday's: the list may be days old.
+    val yesterdayMeals = yesterday.second
+        .takeIf { yesterday.first == LocalDate.now().minusDays(1).toString() }
+        .orEmpty()
+
+    fun request(path: String, payload: String) {
+        scope.launch {
+            status = runCatching { send(context, path, payload) }
+                .fold(
+                    // Not "נוסף" yet — the phone has not answered. The real
+                    // confirmation replaces this when it arrives.
+                    onSuccess = { "נשלח — ממתין לתשובה" },
+                    onFailure = { "הטלפון לא זמין" },
+                )
+            haptics.performHapticFeedback(HapticFeedbackType.LongPress)
+        }
     }
 
     // Keeps the screen live while it's open, instead of showing whatever was
@@ -91,6 +121,18 @@ private fun WearApp() {
                         summary = WearSync.fromDataMap(
                             DataMapItem.fromDataItem(event.dataItem).dataMap
                         ).also { SummaryStore.save(context, it) }
+                    }
+
+                    WearSync.PATH_SAVED_MEALS -> {
+                        savedMeals = WearSync.savedMealsFromDataMap(
+                            DataMapItem.fromDataItem(event.dataItem).dataMap
+                        )
+                    }
+
+                    WearSync.PATH_YESTERDAY -> {
+                        yesterday = WearSync.yesterdayFromDataMap(
+                            DataMapItem.fromDataItem(event.dataItem).dataMap
+                        )
                     }
 
                     // What the phone made of the last thing sent. Until this
@@ -151,16 +193,19 @@ private fun WearApp() {
             onBack = { showMeals = false },
             onPick = { meal ->
                 showMeals = false
-                scope.launch {
-                    status = runCatching { logSavedMeal(context, meal.payload) }
-                        .fold(
-                            // Not "נוספה" yet — the phone has not answered. The
-                            // real confirmation replaces this when it arrives.
-                            onSuccess = { "נשלח — ממתין לתשובה" },
-                            onFailure = { "הטלפון לא זמין" },
-                        )
-                    haptics.performHapticFeedback(HapticFeedbackType.LongPress)
-                }
+                request(WearSync.PATH_LOG_SAVED, meal.payload)
+            },
+        )
+        return
+    }
+
+    if (showYesterday) {
+        YesterdayPicker(
+            meals = yesterdayMeals,
+            onBack = { showYesterday = false },
+            onPick = { payload ->
+                showYesterday = false
+                request(WearSync.PATH_COPY_YESTERDAY, payload)
             },
         )
         return
@@ -214,6 +259,13 @@ private fun WearApp() {
                         .fillMaxWidth()
                         .padding(top = 8.dp),
                 )
+                // The two the household reaches for most: one tap, no list.
+                savedMeals.take(2).forEach { meal ->
+                    WideChip("+ ${meal.name}") { request(WearSync.PATH_LOG_SAVED, meal.payload) }
+                }
+                if (yesterdayMeals.isNotEmpty()) {
+                    WideChip("כמו אתמול") { showYesterday = true }
+                }
                 // No dictation, no AI, no waiting — the numbers are already
                 // known. Hidden entirely when the phone hasn't sent any.
                 if (savedMeals.isNotEmpty()) {
@@ -242,6 +294,61 @@ private fun WearApp() {
                         modifier = Modifier.padding(top = 8.dp),
                     )
                 }
+            }
+        }
+    }
+}
+
+@Composable
+private fun WideChip(text: String, onClick: () -> Unit) {
+    Chip(
+        onClick = onClick,
+        label = {
+            Text(
+                text = text,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier.fillMaxWidth(),
+                textAlign = TextAlign.Center,
+            )
+        },
+        colors = ChipDefaults.secondaryChipColors(),
+        modifier = Modifier
+            .fillMaxWidth()
+            .padding(top = 8.dp),
+    )
+}
+
+/** The whole of yesterday in one tap, or any single meal from it. */
+@Composable
+private fun YesterdayPicker(
+    meals: List<WearSync.WatchEntry>,
+    onBack: () -> Unit,
+    onPick: (String) -> Unit,
+) {
+    FitnessWearTheme {
+        Scaffold(timeText = { TimeText() }) {
+            Column(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .verticalScroll(rememberScrollState())
+                    .padding(horizontal = 16.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                Text(
+                    text = if (meals.isEmpty()) "אין ארוחות מאתמול" else "כמו אתמול",
+                    style = MaterialTheme.typography.caption1,
+                    color = MaterialTheme.colors.onSurfaceVariant,
+                    modifier = Modifier.padding(top = 28.dp),
+                )
+                if (meals.size > 1) {
+                    WideChip("כל היום · ${meals.sumOf { it.calories }}") { onPick(WearSync.COPY_ALL) }
+                }
+                meals.forEach { meal ->
+                    WideChip("${meal.name} · ${meal.calories}") { onPick(meal.id) }
+                }
+                WideChip("חזור", onBack)
+                Box(Modifier.height(16.dp))
             }
         }
     }
@@ -414,10 +521,6 @@ const val PATH_QUICK_ADD = "/fitness/quick-add"
 
 private suspend fun sendToPhone(context: android.content.Context, text: String) =
     send(context, PATH_QUICK_ADD, text)
-
-/** Only the id travels — the phone still owns the meal's numbers. */
-private suspend fun logSavedMeal(context: android.content.Context, payload: String) =
-    send(context, WearSync.PATH_LOG_SAVED, payload)
 
 private suspend fun send(context: android.content.Context, path: String, payload: String) {
     val nodes = Wearable.getNodeClient(context).connectedNodes.await()

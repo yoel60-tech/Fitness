@@ -3,6 +3,7 @@ package com.fitness.wear
 import android.content.Context
 import androidx.wear.protolayout.ActionBuilders
 import androidx.wear.protolayout.ColorBuilders.argb
+import androidx.wear.protolayout.DeviceParametersBuilders
 import androidx.wear.protolayout.DimensionBuilders.dp
 import androidx.wear.protolayout.DimensionBuilders.expand
 import androidx.wear.protolayout.LayoutElementBuilders
@@ -10,6 +11,7 @@ import androidx.wear.protolayout.ModifiersBuilders
 import androidx.wear.protolayout.ResourceBuilders
 import androidx.wear.protolayout.TimelineBuilders
 import androidx.wear.protolayout.material.CircularProgressIndicator
+import androidx.wear.protolayout.material.CompactChip
 import androidx.wear.protolayout.material.Colors
 import androidx.wear.protolayout.material.ProgressIndicatorColors
 import androidx.wear.protolayout.material.Text
@@ -46,7 +48,7 @@ private const val PROTEIN = 0xFF9BCBF5.toInt()
 private const val CAL_TRACK = 0xFF1C382A.toInt()
 private const val OVER_GOAL = 0xFFFFB68A.toInt()
 
-private const val RING_SIZE_DP = 100f
+private const val RING_SIZE_DP = 86f
 private const val RING_STROKE_DP = 8f
 
 /**
@@ -67,11 +69,33 @@ class SummaryTileService : TileService() {
         requestParams: RequestBuilders.TileRequest,
     ): ListenableFuture<TileBuilders.Tile> {
         val future = SettableFuture.create<TileBuilders.Tile>()
-        latestSummary(this) { summary -> future.set(buildTile(summary)) }
+        latestSummary(this) { summary ->
+            future.set(buildTile(summary, requestParams.deviceConfiguration))
+        }
         return future
     }
 
-    private fun buildTile(summary: DailySummary): TileBuilders.Tile {
+    /** Opens the watch app, optionally straight onto a list. */
+    private fun openApp(id: String, open: String? = null): ModifiersBuilders.Clickable {
+        val activity = ActionBuilders.AndroidActivity.Builder()
+            .setPackageName(packageName)
+            .setClassName(MainActivity::class.java.name)
+        if (open != null) {
+            activity.addKeyToExtraMapping(
+                MainActivity.EXTRA_OPEN,
+                ActionBuilders.AndroidStringExtra.Builder().setValue(open).build(),
+            )
+        }
+        return ModifiersBuilders.Clickable.Builder()
+            .setId(id)
+            .setOnClick(ActionBuilders.LaunchAction.Builder().setAndroidActivity(activity.build()).build())
+            .build()
+    }
+
+    private fun buildTile(
+        summary: DailySummary,
+        device: DeviceParametersBuilders.DeviceParameters,
+    ): TileBuilders.Tile {
         val glance = glanceOf(summary)
 
         val ring = LayoutElementBuilders.Box.Builder()
@@ -131,6 +155,19 @@ class SummaryTileService : TileService() {
                     .setMaxLines(1)
                     .build()
             )
+            .addContent(
+                LayoutElementBuilders.Spacer.Builder()
+                    .setHeight(dp(4f))
+                    .build()
+            )
+            .addContent(
+                CompactChip.Builder(
+                    this,
+                    "כמו אתמול",
+                    openApp("yesterday", MainActivity.OPEN_YESTERDAY),
+                    device,
+                ).build()
+            )
             .build()
 
         val root = LayoutElementBuilders.Box.Builder()
@@ -140,21 +177,7 @@ class SummaryTileService : TileService() {
             .setVerticalAlignment(LayoutElementBuilders.VERTICAL_ALIGN_CENTER)
             .setModifiers(
                 ModifiersBuilders.Modifiers.Builder()
-                    .setClickable(
-                        ModifiersBuilders.Clickable.Builder()
-                            .setId("open")
-                            .setOnClick(
-                                ActionBuilders.LaunchAction.Builder()
-                                    .setAndroidActivity(
-                                        ActionBuilders.AndroidActivity.Builder()
-                                            .setPackageName(packageName)
-                                            .setClassName(MainActivity::class.java.name)
-                                            .build()
-                                    )
-                                    .build()
-                            )
-                            .build()
-                    )
+                    .setClickable(openApp("open"))
                     .setSemantics(
                         ModifiersBuilders.Semantics.Builder()
                             .setContentDescription(describe(glance, summary))

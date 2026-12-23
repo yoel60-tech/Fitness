@@ -43,6 +43,17 @@ object WearSync {
      */
     const val PATH_LOG_RESULT = "/fitness/log-result"
 
+    /** Phone → watch: yesterday's meals, for "like yesterday". */
+    const val PATH_YESTERDAY = "/fitness/yesterday"
+
+    /** Watch → phone: "log this again". Payload is [COPY_ALL] or an entry id. */
+    const val PATH_COPY_YESTERDAY = "/fitness/copy-yesterday"
+
+    /** Watch → phone: "send me fresh lists", when the watch app opens. */
+    const val PATH_REFRESH = "/fitness/refresh"
+
+    const val COPY_ALL = "all"
+
     const val KEY_REQUEST_ID = "request_id"
     const val KEY_STATUS = "status"
     const val KEY_SUMMARY_TEXT = "summary"
@@ -150,6 +161,37 @@ object WearSync {
         /** What travels back when this row is tapped. */
         val payload: String get() = "${if (isMeal) "m" else "i"}:$id"
     }
+
+    /** One of yesterday's meals, as a row on the watch. */
+    data class WatchEntry(val id: String, val name: String, val calories: Int)
+
+    suspend fun pushYesterday(context: Context, date: String, entries: List<WatchEntry>) {
+        val rows = entries.take(MAX_WATCH_MEALS).map { entry ->
+            DataMap().apply {
+                putString(KEY_MEAL_ID, entry.id)
+                putString(KEY_MEAL_NAME, entry.name)
+                putInt(KEY_CALORIES, entry.calories)
+            }
+        }
+        val request = PutDataMapRequest.create(PATH_YESTERDAY).apply {
+            dataMap.putString(KEY_DATE, date)
+            dataMap.putDataMapArrayList(KEY_MEALS, ArrayList(rows))
+            dataMap.putLong(KEY_UPDATED_AT, System.currentTimeMillis())
+        }.asPutDataRequest().setUrgent()
+
+        runCatching { Wearable.getDataClient(context).putDataItem(request).await() }
+            .onFailure { Log.w(TAG, "pushing yesterday to the watch failed", it) }
+    }
+
+    /** The day the rows belong to, and the rows. */
+    fun yesterdayFromDataMap(map: DataMap): Pair<String, List<WatchEntry>> =
+        (map.getString(KEY_DATE) ?: "") to map.getDataMapArrayList(KEY_MEALS).orEmpty().map { row ->
+            WatchEntry(
+                id = row.getString(KEY_MEAL_ID) ?: "",
+                name = row.getString(KEY_MEAL_NAME) ?: "",
+                calories = row.getInt(KEY_CALORIES, 0),
+            )
+        }.filter { it.id.isNotEmpty() }
 
     /** Tells the watch how its last request turned out. */
     suspend fun pushLogResult(

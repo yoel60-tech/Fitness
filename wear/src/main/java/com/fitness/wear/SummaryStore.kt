@@ -110,6 +110,17 @@ suspend fun latestSavedMeals(context: Context): List<WearSync.WatchMeal> = runCa
     }
 }.getOrDefault(emptyList())
 
+/** Yesterday's meals as the phone last published them, with the day they belong to. */
+suspend fun latestYesterday(context: Context): Pair<String, List<WearSync.WatchEntry>> = runCatching {
+    val buffer = Wearable.getDataClient(context).dataItems.await()
+    try {
+        buffer.firstOrNull { it.uri.path == WearSync.PATH_YESTERDAY }
+            ?.let { WearSync.yesterdayFromDataMap(DataMapItem.fromDataItem(it).dataMap) }
+    } finally {
+        buffer.release()
+    }
+}.getOrNull() ?: ("" to emptyList())
+
 /** Receives the phone's pushes and refreshes the tile and complication. */
 class SummaryListenerService : WearableListenerService() {
 

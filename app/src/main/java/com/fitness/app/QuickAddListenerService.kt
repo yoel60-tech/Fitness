@@ -7,6 +7,7 @@ import com.fitness.core.model.MealItem
 import com.fitness.core.repository.SavedItemExtractor
 import com.fitness.core.repository.SavedUse
 import com.fitness.core.repository.SavedMealMatcher
+import com.fitness.core.repository.copiesFor
 import com.fitness.core.repository.toMealItem
 import com.fitness.core.sync.WearSync
 import com.fitness.core.sync.WearSync.STATUS_FAILED
@@ -20,6 +21,7 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withTimeoutOrNull
+import java.time.LocalDate
 
 /**
  * Handles dictation forwarded from the watch. The watch can't run the Claude
@@ -35,7 +37,7 @@ class QuickAddListenerService : WearableListenerService() {
 
     override fun onMessageReceived(messageEvent: MessageEvent) {
         val payload = String(messageEvent.data).trim()
-        if (payload.isEmpty()) return
+        if (payload.isEmpty() && messageEvent.path != WearSync.PATH_REFRESH) return
 
         val container = AppContainer.get()
         val userId = container.currentUserId ?: return
@@ -44,6 +46,19 @@ class QuickAddListenerService : WearableListenerService() {
             PATH_QUICK_ADD -> scope.launch {
                 runCatching { logDictation(container, userId, payload) }
                     .onFailure { Log.w(TAG, "could not log dictation from the watch", it) }
+            }
+
+            WearSync.PATH_REFRESH -> scope.launch {
+                runCatching { WatchFeed.publishAll(this@QuickAddListenerService, container, userId) }
+                    .onFailure { Log.w(TAG, "could not refresh the watch", it) }
+            }
+
+            WearSync.PATH_COPY_YESTERDAY -> scope.launch {
+                runCatching { copyYesterday(container, userId, payload) }
+                    .onFailure {
+                        Log.w(TAG, "could not copy yesterday", it)
+                        answer(STATUS_FAILED, "לא נשמר")
+                    }
             }
 
             WearSync.PATH_LOG_SAVED -> scope.launch {
@@ -88,6 +103,36 @@ class QuickAddListenerService : WearableListenerService() {
         Log.d(TAG, "logged \"$name\" picked on the watch")
     }
 
+    /** "Like yesterday": [payload] is one entry's id, or the whole day. */
+    private suspend fun copyYesterday(container: AppContainer, userId: String, payload: String) {
+        val today = LocalDate.now()
+        val entries = withTimeoutOrNull(SAVED_MEALS_TIMEOUT_MS) {
+            container.meals.observeDay(userId, today.minusDays(1)).first()
+        }.orEmpty()
+        val copies = copiesFor(
+            yesterday = entries,
+            today = today,
+            now = System.currentTimeMillis(),
+            onlyId = payload.takeIf { it != WearSync.COPY_ALL },
+        )
+        if (copies.isEmpty()) {
+            answer(STATUS_FAILED, "אין מה להעתיק")
+            return
+        }
+        copies.forEach {
+            container.meals.saveEntry(
+                uid = userId,
+                eatenAtMillis = it.eatenAtMillis,
+                rawText = it.rawText,
+                items = it.items,
+                source = it.source,
+                entryId = it.id,
+            )
+        }
+        val calories = copies.sumOf { it.totalCalories }
+        answer(STATUS_LOGGED, if (copies.size == 1) "$calories" else "${copies.size} ארוחות · $calories")
+    }
+
     /**
      * Tells the watch how it went.
      *
@@ -104,6 +149,11 @@ class QuickAddListenerService : WearableListenerService() {
                     status = status,
                     summary = summary,
                 )
+            }
+            // The ring on the watch should move even if the phone app is closed.
+            val container = AppContainer.get()
+            container.currentUserId?.let {
+                WatchFeed.publishSummary(this@QuickAddListenerService, container, it)
             }
         }
     }

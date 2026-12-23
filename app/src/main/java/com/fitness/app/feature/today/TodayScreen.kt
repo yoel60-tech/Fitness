@@ -92,6 +92,7 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewModelScope
 import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
+import com.fitness.app.WatchFeed
 import com.fitness.app.health.BurnSummary
 import com.fitness.app.health.HealthDataSource
 import com.fitness.app.ui.components.AuroraBackground
@@ -371,6 +372,9 @@ class TodayViewModel(
             familyId.value = profile?.familyId
             displayName.value = profile?.displayName
             sex.value = profile?.sex
+        }
+        viewModelScope.launch {
+            WatchFeed.publishYesterday(appContext, container, userId)
         }
         // The watch has no Firestore session, so the list it offers can only be
         // one the phone hands it.
