@@ -102,6 +102,7 @@ import com.fitness.app.ui.components.AuroraBackground
 import com.fitness.app.ui.theme.Space
 import com.fitness.app.ui.theme.Tier
 import com.fitness.app.ui.theme.fitness
+import com.fitness.core.model.MealEntry
 import com.fitness.core.model.MealItem
 import com.fitness.core.model.SavedItem
 import com.fitness.core.repository.scaledTo
@@ -192,7 +193,10 @@ fun AddMealScreen(
                     .padding(horizontal = Space.gutter, vertical = Space.x4),
             ) {
                 state.error?.let { raw ->
-                    ErrorCard(message = humanize(raw), onRetry = viewModel::confirmLines)
+                    ErrorCard(
+                        message = humanize(raw),
+                        onRetry = if (state.photoFailed) null else viewModel::confirmLines,
+                    )
                     Spacer(Modifier.height(Space.x4))
                 }
 
@@ -371,6 +375,12 @@ private fun ComposerStage(
             Text("פריטים שמורים", modifier = Modifier.padding(start = Space.x2))
         }
     }
+
+    PhotoButtons(
+        enabled = !loading,
+        onPhoto = viewModel::analyzePhoto,
+        onError = viewModel::photoError,
+    )
 
     if (showAddSavedItem) {
         AddFromSavedItemsDialog(
@@ -552,6 +562,9 @@ private fun PreviewStage(state: AddMealState, viewModel: AddMealViewModel) {
                 color = MaterialTheme.fitness.protein,
             )
         }
+    }
+    if (state.source == MealEntry.SOURCE_PHOTO || state.source == MealEntry.SOURCE_TEXT) {
+        ReportEstimateLink()
     }
     if (state.notes.isNotBlank()) {
         Text(

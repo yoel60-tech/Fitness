@@ -543,6 +543,16 @@ class FirestoreDataSource(
         functions.getHttpsCallable("deleteAccount").call().await()
     }
 
+    /** [imageBase64] is a JPEG; [note] is whatever the user typed about it. */
+    suspend fun parseMealPhoto(imageBase64: String, note: String): ParseMealResult {
+        val raw = functions.getHttpsCallable("parseMealPhoto")
+            .withTimeout(120, java.util.concurrent.TimeUnit.SECONDS)
+            .call(mapOf("image" to imageBase64, "note" to note))
+            .await().getData()
+        return (raw as? Map<*, *>)?.toParseResult()
+            ?: error("parseMealPhoto returned an unexpected shape")
+    }
+
     suspend fun createFamily(name: String): String {
         val raw = functions.getHttpsCallable("createFamily")
             .call(mapOf("name" to name)).await().getData()

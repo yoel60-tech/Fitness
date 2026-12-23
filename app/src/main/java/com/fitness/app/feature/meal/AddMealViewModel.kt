@@ -431,7 +431,7 @@ class AddMealViewModel(
         val lines = _state.value.lines.filter { it.text.isNotBlank() }
         if (lines.isEmpty()) return
 
-        _state.update { it.copy(stage = Stage.LOADING, error = null) }
+        _state.update { it.copy(stage = Stage.LOADING, error = null, photoFailed = false) }
 
         viewModelScope.launch {
             val resolved = mutableListOf<MealItem>()
@@ -492,6 +492,43 @@ class AddMealViewModel(
             }
         }
     }
+
+    /**
+     * Estimates a plate from its photo. Whatever is typed in the boxes goes
+     * along as a note ("חצי מנה", "בלי שמן"), and the answer lands in the same
+     * editable preview as typed food: nothing is saved without being seen.
+     */
+    fun analyzePhoto(imageBase64: String) {
+        val note = _state.value.lines.map { it.text.trim() }.filter { it.isNotEmpty() }.joinToString(", ")
+        _state.update { it.copy(stage = Stage.LOADING, error = null, photoFailed = false) }
+
+        viewModelScope.launch {
+            val result = runCatching { container.meals.parsePhoto(imageBase64, note) }
+            val parsed = result.getOrNull()
+            _state.update { current ->
+                if (parsed == null || parsed.items.isEmpty()) {
+                    current.copy(
+                        stage = if (current.items.isEmpty()) Stage.INPUT else Stage.PREVIEW,
+                        photoFailed = true,
+                        error = parsed?.question?.takeIf { it.isNotBlank() }
+                            ?: result.exceptionOrNull()?.message
+                            ?: "לא זיהיתי אוכל בתמונה.",
+                    )
+                } else {
+                    current.copy(
+                        stage = Stage.PREVIEW,
+                        items = current.items + parsed.items,
+                        lines = listOf(MealLine()),
+                        source = MealEntry.SOURCE_PHOTO,
+                        notes = parsed.notes,
+                        lowConfidence = true,
+                    )
+                }
+            }
+        }
+    }
+
+    fun photoError(message: String) = _state.update { it.copy(error = message, photoFailed = true) }
 
     /** A saved food whose name is exactly what was typed — no AI, no question. */
     private fun exactMatch(name: String): SavedSuggestion? {
@@ -621,6 +658,8 @@ data class AddMealState(
     val editingEntryId: String? = null,
     val source: String = MealEntry.SOURCE_TEXT,
     val error: String? = null,
+    /** The error is about a photo, so "try again" on the typed boxes would do nothing. */
+    val photoFailed: Boolean = false,
     val itemFillLoadingIndex: Int? = null,
     /**
      * How many items the last confirm recognised from saved meals/items

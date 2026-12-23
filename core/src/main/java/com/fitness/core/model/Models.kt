@@ -70,6 +70,7 @@ data class MealEntry(
         const val SOURCE_TEXT = "text"
         const val SOURCE_SAVED = "saved"
         const val SOURCE_BARCODE = "barcode"
+        const val SOURCE_PHOTO = "photo"
 
         /**
          * Dictated from the watch, but the model needed more detail than was

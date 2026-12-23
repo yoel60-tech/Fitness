@@ -159,6 +159,9 @@ class MealRepository(
     suspend fun parse(text: String, history: List<ParseTurn> = emptyList()): ParseMealResult =
         remote.parseMeal(text, history)
 
+    suspend fun parsePhoto(imageBase64: String, note: String): ParseMealResult =
+        remote.parseMealPhoto(imageBase64, note)
+
     // ---- writes ----
 
     /**
