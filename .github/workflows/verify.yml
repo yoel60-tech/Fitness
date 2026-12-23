@@ -1,0 +1,54 @@
+name: Verify
+
+# Compiles and tests a feature branch without publishing anything and without
+# any repository secret (google-services.json is a placeholder).
+on:
+  push:
+    branches: [claude/play-release-features]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  android:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+      - uses: gradle/actions/setup-gradle@v4
+      - name: Placeholder google-services.json
+        run: python3 scripts/ci-google-services.py
+      - name: Unit tests, debug APKs and release bundles
+        run: |
+          set -o pipefail
+          chmod +x gradlew
+          ./gradlew :core:testDebugUnitTest :app:assembleDebug :wear:assembleDebug \
+            :app:bundleRelease :wear:bundleRelease --no-daemon --continue 2>&1 | tee build.log
+      - name: Surface errors
+        if: failure()
+        run: |
+          grep -E "^e: |^w: .*deprecat|error:|FAILED|Tests? .*failed|What went wrong|^> |Missing class|^ERROR" build.log \
+            | head -40 | while IFS= read -r line; do echo "::error::$line"; done
+
+  functions:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - name: Build and test Cloud Functions
+        working-directory: functions
+        run: |
+          npm ci
+          npm run build
+          npm test
