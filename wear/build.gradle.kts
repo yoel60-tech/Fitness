@@ -1,3 +1,5 @@
+import java.util.Properties
+
 plugins {
     alias(libs.plugins.android.application)
     alias(libs.plugins.kotlin.android)
@@ -5,17 +7,51 @@ plugins {
     alias(libs.plugins.google.services)
 }
 
+/** One value out of version.properties at the repository root. */
+fun appVersion(key: String): String {
+    val props = Properties().apply {
+        rootProject.file("version.properties").inputStream().use { load(it) }
+    }
+    return requireNotNull(props.getProperty(key)) { "$key missing from version.properties" }
+}
+
+/**
+ * Upload key for Google Play, from keystore.properties (never committed) or from
+ * UPLOAD_KEYSTORE_* environment variables. Without it the release bundle is left
+ * unsigned: the public debug.keystore must never become the upload key.
+ */
+val uploadKey: Map<String, String>? = run {
+    val file = rootProject.file("keystore.properties")
+    val props = Properties().apply { if (file.exists()) file.inputStream().use { load(it) } }
+    fun value(name: String, env: String) = props.getProperty(name) ?: System.getenv(env)
+    val values = mapOf(
+        "storeFile" to value("storeFile", "UPLOAD_KEYSTORE_FILE"),
+        "storePassword" to value("storePassword", "UPLOAD_KEYSTORE_PASSWORD"),
+        "keyAlias" to value("keyAlias", "UPLOAD_KEY_ALIAS"),
+        "keyPassword" to value("keyPassword", "UPLOAD_KEY_PASSWORD"),
+    )
+    if (values.values.any { it.isNullOrBlank() }) {
+        null
+    } else {
+        require(!values.getValue("storeFile")!!.endsWith("debug.keystore")) {
+            "debug.keystore is public and must not sign release builds"
+        }
+        values.mapValues { it.value!! }
+    }
+}
+
 android {
     namespace = "com.fitness.wear"
     compileSdk = 36
 
     defaultConfig {
-        applicationId = "com.fitness.app"
+        applicationId = appVersion("applicationId")
         minSdk = 30
         targetSdk = 35
-        // CI passes its run number so each build is newer than the last.
-        versionCode = System.getenv("BUILD_NUMBER")?.toIntOrNull() ?: 1
-        versionName = "0.1.0"
+        // Same application as the phone, so Play needs a versionCode that never
+        // collides with the phone's: the watch lives in its own million.
+        versionCode = 1_000_000 + appVersion("versionCode").toInt()
+        versionName = appVersion("versionName")
     }
 
     // Fixed debug key (public, password "android") so every CI build is signed the same
@@ -27,10 +63,19 @@ android {
             keyAlias = "androiddebugkey"
             keyPassword = "android"
         }
+        uploadKey?.let { key ->
+            create("upload") {
+                storeFile = rootProject.file(key.getValue("storeFile"))
+                storePassword = key.getValue("storePassword")
+                keyAlias = key.getValue("keyAlias")
+                keyPassword = key.getValue("keyPassword")
+            }
+        }
     }
 
     buildTypes {
         release {
+            signingConfig = signingConfigs.findByName("upload")
             isMinifyEnabled = false
         }
     }

@@ -22,3 +22,7 @@ scripts/macros/serviceAccount.json
 scripts/macros/out/
 scripts/macros/filled/
 scripts/macros/node_modules/
+
+# Google Play upload key — never commit
+keystore.properties
+*.jks
