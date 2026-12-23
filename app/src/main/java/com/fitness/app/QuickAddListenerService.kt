@@ -45,7 +45,10 @@ class QuickAddListenerService : WearableListenerService() {
         when (messageEvent.path) {
             PATH_QUICK_ADD -> scope.launch {
                 runCatching { logDictation(container, userId, payload) }
-                    .onFailure { Log.w(TAG, "could not log dictation from the watch", it) }
+                    .onFailure {
+                        Log.w(TAG, "could not log dictation from the watch", it)
+                        answer(STATUS_FAILED, "לא נשמר")
+                    }
             }
 
             WearSync.PATH_REFRESH -> scope.launch {

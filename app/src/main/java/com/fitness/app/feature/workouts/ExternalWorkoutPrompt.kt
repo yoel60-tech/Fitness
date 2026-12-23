@@ -21,6 +21,8 @@ import com.fitness.core.repository.toStrengthWorkout
 /** The workout carried by a `fitness://workout` link, or null for any other intent. */
 fun externalWorkoutFrom(intent: Intent?): ExternalWorkout? {
     val uri = intent?.data ?: return null
+    // Reopened from the recent-apps list: the same link, not a new workout.
+    if (intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0) return null
     if (intent.action != Intent.ACTION_VIEW || uri.scheme != "fitness" || uri.host != "workout") return null
     return parseExternalWorkout(uri::getQueryParameter, System.currentTimeMillis())
 }

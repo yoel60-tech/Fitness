@@ -462,9 +462,14 @@ class AddMealViewModel(
                 }
             }
 
-            val answers = unresolved
-                .map { text -> async { text to runCatching { container.meals.parse(text) }.getOrNull() } }
+            val results = unresolved
+                .map { text -> async { text to runCatching { container.meals.parse(text) } } }
                 .awaitAll()
+            val answers = results.map { (text, result) -> text to result.getOrNull() }
+            // A refusal (daily limit, no network) has its own message, and what
+            // was typed stays in its box so nothing has to be typed twice.
+            val failed = results.filter { it.second.isFailure }
+            val failure = failed.firstNotNullOfOrNull { it.second.exceptionOrNull()?.message }
 
             val aiItems = answers.flatMap { it.second?.items.orEmpty() }
             // A box holds one food, so "how much rice?" is answered by typing
@@ -477,12 +482,13 @@ class AddMealViewModel(
                     stage = Stage.PREVIEW,
                     items = it.items + resolved + aiItems,
                     savedUses = it.savedUses + uses,
-                    lines = listOf(MealLine()),
+                    lines = failed.map { line -> MealLine(text = line.first) }.ifEmpty { listOf(MealLine()) },
                     recognisedCount = resolved.size,
                     source = if (aiItems.isEmpty()) MealEntry.SOURCE_SAVED else MealEntry.SOURCE_TEXT,
                     notes = "",
                     lowConfidence = answers.any { answer -> answer.second?.lowConfidence == true },
                     error = when {
+                        failure != null -> failure
                         unclear.isNotEmpty() ->
                             "צריך פירוט על: ${unclear.joinToString(", ")} — הוסף כמות ונסה שוב"
                         resolved.isEmpty() && aiItems.isEmpty() -> "לא הצלחתי לזהות. נסה לנסח אחרת."
