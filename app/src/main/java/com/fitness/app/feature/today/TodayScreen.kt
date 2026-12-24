@@ -1,5 +1,6 @@
 package com.fitness.app.feature.today
 
+import android.util.Log
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -148,6 +149,10 @@ import com.fitness.core.repository.SavedListOrder
 import com.fitness.core.repository.toMealItem
 import com.fitness.core.sync.WearSync
 import com.fitness.core.util.DateTimes
+import com.google.firebase.firestore.FirebaseFirestoreException
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -159,6 +164,7 @@ import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
 import java.time.LocalTime
 import java.time.LocalDate
 import java.time.format.DateTimeFormatter
@@ -174,6 +180,20 @@ class TodayViewModel(
 
     private val _date = MutableStateFlow(LocalDate.now())
     val date: StateFlow<LocalDate> = _date
+
+    /** The calendar day as of the last sync; the process can outlive it. */
+    private val _today = MutableStateFlow(LocalDate.now())
+
+    /** True from a pull until the sync it asked for ends. */
+    private val _refreshing = MutableStateFlow(false)
+    val refreshing: StateFlow<Boolean> = _refreshing
+
+    /** Why the last sync with the server failed, or null if it did not. */
+    private val _syncError = MutableStateFlow<String?>(null)
+    val syncError: StateFlow<String?> = _syncError
+
+    private var syncJob: Job? = null
+    private var resumedBefore = false
 
     /**
      * Calories burned and steps, display only — this number never feeds back
@@ -249,8 +269,8 @@ class TodayViewModel(
      * Seven days is a cheap read — the calendar screen asks for a year, this
      * asks for a week — so it can live on the busiest screen in the app.
      */
-    val week: StateFlow<List<DayGoals>> = run {
-        val today = LocalDate.now()
+    @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
+    val week: StateFlow<List<DayGoals>> = _today.flatMapLatest { today ->
         combine(
             container.meals.observeDailyTotals(userId, today.minusDays(WEEK - 1), today),
             container.profiles.observeGoalTimeline(userId),
@@ -267,8 +287,7 @@ class TodayViewModel(
             }
         }
             .catch { emit(emptyList()) }
-            .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
-    }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     /**
      * The one-tap row, in three bands: what the family pinned, what it eats a
@@ -301,10 +320,10 @@ class TodayViewModel(
      * shared, so no other screen opens a second listener over the same span.
      */
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
-    private val history: StateFlow<List<MealEntry>> = _date
-        .flatMapLatest {
+    private val history: StateFlow<List<MealEntry>> = _today
+        .flatMapLatest { today ->
             if (userId.isEmpty()) flowOf(emptyList())
-            else container.meals.observeRange(userId, LocalDate.now().minusDays(55), LocalDate.now())
+            else container.meals.observeRange(userId, today.minusDays(55), today)
         }
         .catch { emit(emptyList()) }
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
@@ -350,7 +369,8 @@ class TodayViewModel(
         .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
 
     init {
-        // No refresh call: Firestore snapshot listeners keep these flows live.
+        // These flows are live Firestore listeners. [onResume] covers the case
+        // where they have stopped hearing from the server.
         // Keep the watch tile in step with whatever the phone is showing.
         viewModelScope.launch {
             summary.collect { current ->
@@ -389,6 +409,71 @@ class TodayViewModel(
             }
         }
         refreshBurn()
+    }
+
+    /** The screen came to the front: first opening, or a return to it. */
+    fun onResume() {
+        // A first opening has a new connection already, and tearing it down
+        // would fail the one-off reads that init is still making.
+        sync(reconnect = resumedBefore)
+        resumedBefore = true
+    }
+
+    fun onPullToRefresh() {
+        _refreshing.value = true
+        sync(reconnect = true)
+    }
+
+    private fun sync(reconnect: Boolean) {
+        rollOverDay()
+        refreshBurn()
+        if (userId.isEmpty()) {
+            _refreshing.value = false
+            return
+        }
+        // The one already running answers for this call too.
+        if (syncJob?.isActive == true) return
+        syncJob = viewModelScope.launch {
+            try {
+                withTimeout(SYNC_TIMEOUT_MS) {
+                    if (reconnect) container.meals.reconnect()
+                    val today = _today.value
+                    val weekStart = today.minusDays(WEEK - 1)
+                    container.meals.syncFromServer(userId, weekStart, today)
+                    val shown = _date.value
+                    if (shown.isBefore(weekStart)) {
+                        container.meals.syncFromServer(userId, shown, shown)
+                    }
+                }
+                _syncError.value = null
+            } catch (e: TimeoutCancellationException) {
+                reportSyncFailure(e)
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                reportSyncFailure(e)
+            } finally {
+                _refreshing.value = false
+            }
+        }
+    }
+
+    private fun reportSyncFailure(e: Exception) {
+        Log.w("TodayViewModel", "Sync from server failed", e)
+        val denied = (e as? FirebaseFirestoreException)?.code ==
+            FirebaseFirestoreException.Code.PERMISSION_DENIED
+        _syncError.value =
+            if (denied) "אין הרשאה לקרוא מהשרת · כדאי להתנתק ולהתחבר מחדש"
+            else "הסנכרון עם השרת נכשל, ייתכן שהנתונים לא מעודכנים. משיכה למטה תנסה שוב"
+    }
+
+    /** Moves "today" forward after midnight, unless an older day is being read. */
+    private fun rollOverDay() {
+        val now = LocalDate.now()
+        val previous = _today.value
+        if (now == previous) return
+        if (_date.value == previous) _date.value = now
+        _today.value = now
     }
 
     /** Health Connect has no live listener, so this is a point-in-time read. */
@@ -520,6 +605,9 @@ private const val MAX_QUICK_ADD_CHIPS = 6
 /** Days in the home-screen goal row. */
 private const val WEEK = 7L
 
+/** Past this a sync counts as failed, so the spinner never hangs. */
+private const val SYNC_TIMEOUT_MS = 15_000L
+
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun TodayScreen(
@@ -554,29 +642,22 @@ fun TodayScreen(
     // grade — reads this instead of calling LocalTime.now() itself. See
     // rememberMinuteOfDay for why that matters.
     val minuteOfDay = rememberMinuteOfDay()
-    var isRefreshing by remember { mutableStateOf(false) }
+    val isRefreshing by viewModel.refreshing.collectAsStateWithLifecycle()
+    val syncError by viewModel.syncError.collectAsStateWithLifecycle()
+
+    // ON_RESUME is also delivered when the observer is added to a screen that
+    // is already resumed, so this covers opening as well as returning.
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner, viewModel) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) viewModel.onResume()
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
 
     val isToday = date == LocalDate.now()
     val hasPending = entries.any { it.pendingWrite }
-
-    // What "pull down to refresh" actually has to do: the food and goal data
-    // are already live Firestore listeners, so there is nothing stale to
-    // re-fetch there. What genuinely can be stale is the clock this screen
-    // judges the day against, and Health Connect's burn estimate, which has
-    // no live listener at all and is only ever a point-in-time read.
-    fun refresh() {
-        if (isRefreshing) return
-        isRefreshing = true
-        minuteOfDay.refresh()
-        viewModel.refreshBurn()
-        scope.launch {
-            // A floor under the spinner, not a wait for anything real: both
-            // of the above are effectively instant, and a refresh that
-            // vanishes before it is seen reads as having done nothing.
-            delay(500)
-            isRefreshing = false
-        }
-    }
 
     AuroraBackground {
 
@@ -624,14 +705,14 @@ fun TodayScreen(
             )
         },
     ) { padding ->
-        // The gesture, on top of the automatic fix above: rememberMinuteOfDay
-        // already catches up on its own on resume and once a minute, so this
-        // is a deliberate, visible "yes, it's current" more than a repair —
-        // the one thing it does that nothing else here does is re-ask Health
-        // Connect, which truly has no live listener of its own.
+        // Pull to sync with the server, and to re-read the clock and Health
+        // Connect.
         PullToRefreshBox(
             isRefreshing = isRefreshing,
-            onRefresh = ::refresh,
+            onRefresh = {
+                minuteOfDay.refresh()
+                viewModel.onPullToRefresh()
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(padding),
@@ -641,6 +722,7 @@ fun TodayScreen(
                 .fillMaxSize(),
         ) {
             if (hasPending) PendingSyncBanner()
+            syncError?.let { SyncErrorBanner(it) }
 
             LazyColumn(
                 state = listState,
@@ -1526,6 +1608,20 @@ private fun PendingSyncBanner() {
             modifier = Modifier.padding(start = Space.x2),
         )
     }
+}
+
+@Composable
+private fun SyncErrorBanner(message: String) {
+    Text(
+        text = message,
+        style = MaterialTheme.typography.labelMedium,
+        color = MaterialTheme.colorScheme.onErrorContainer,
+        textAlign = TextAlign.Center,
+        modifier = Modifier
+            .fillMaxWidth()
+            .background(MaterialTheme.colorScheme.errorContainer)
+            .padding(horizontal = Space.gutter, vertical = 6.dp),
+    )
 }
 
 @Composable

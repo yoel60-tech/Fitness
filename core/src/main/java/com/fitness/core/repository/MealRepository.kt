@@ -48,6 +48,27 @@ class MealRepository(
         )
 
     /**
+     * Brings the days [from]..[to] up to date from the server, for when the
+     * live listener has stopped hearing about meals written elsewhere (the
+     * connector). Read only. Throws when the server could not be reached.
+     */
+    suspend fun syncFromServer(
+        uid: String,
+        from: LocalDate,
+        to: LocalDate,
+        zone: ZoneId = ZoneId.systemDefault(),
+    ) = remote.fetchEntriesFromServer(
+        uid,
+        DateTimes.toEpochMillis(DateTimes.startOfDayIso(from, zone)),
+        DateTimes.toEpochMillis(DateTimes.endOfDayIso(to, zone)),
+    )
+
+    /** Restarts the server connection; see [FirestoreDataSource.reconnect]. */
+    suspend fun reconnect() {
+        remote.reconnect()
+    }
+
+    /**
      * One day's totals against the goal **that day** was lived under.
      *
      * Takes a timeline rather than the live goal pair: paging back to last
