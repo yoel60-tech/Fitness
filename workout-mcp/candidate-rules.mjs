@@ -24,11 +24,43 @@ export function scopedRules(base, reader, owner) {
         && request.auth.uid == '${reader}'
         && request.auth.token.get('workoutRead', false) == true
         && uid == '${owner}';
+    }
+
+    function isWorkoutEditorFor(uid) {
+      return isWorkoutReaderFor(uid)
+        && request.auth.token.get('workoutWrite', false) == true;
+    }
+
+    function validWorkoutEdit(id) {
+      let d = request.resource.data;
+      return d.id == id && d.activityType == 'strength' && d.name is string
+        && d.startedAt is int && d.date is string && d.exercises is list
+        && d.exercises.size() <= 30 && d.exerciseIds is list && d.exerciseIds.size() <= 30
+        && ((d.get('finishedAt', null) == null && d.get('completed', false) == false)
+          || (d.get('finishedAt', null) is int && d.finishedAt >= d.startedAt && d.get('completed', false) == true));
+    }
+
+    function validPlanEdit(id) {
+      let d = request.resource.data;
+      return d.id == id && d.name is string && d.exercises is list && d.exercises.size() <= 30;
     }`);
   rules = replaceOne(rules, /match \/workouts\/\{workoutId\} \{\s*allow read: if isSelf\(uid\) \|\| sameFamily\(uid\);/,
-    '$&\n        allow read: if isWorkoutReaderFor(uid) && resource.data.get("activityType", "") == "strength";');
+    `$&
+        allow read: if isWorkoutReaderFor(uid) && resource.data.get("activityType", "") == "strength";
+        allow create: if isWorkoutEditorFor(uid) && validWorkoutEdit(workoutId)
+          && request.resource.data.keys().hasOnly(['id','activityType','zoneId','name','startedAt','date','finishedAt','completed','exercises','exerciseIds'])
+          && request.resource.data.zoneId == "Asia/Jerusalem";
+        allow update: if isWorkoutEditorFor(uid) && validWorkoutEdit(workoutId)
+          && resource.data.get("activityType", "") == "strength"
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','startedAt','date','finishedAt','completed','exercises','exerciseIds']);`);
   return replaceOne(rules, /match \/workoutPlans\/\{planId\} \{\s*allow read: if isSelf\(uid\) \|\| sameFamily\(uid\);/,
-    "$&\n        allow read: if isWorkoutReaderFor(uid);");
+    `$&
+        allow read: if isWorkoutReaderFor(uid);
+        allow create: if isWorkoutEditorFor(uid) && validPlanEdit(planId)
+          && request.resource.data.keys().hasOnly(['id','name','cycleSlot','exercises'])
+          && request.resource.data.get('cycleSlot', null) == null;
+        allow update: if isWorkoutEditorFor(uid) && validPlanEdit(planId)
+          && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['name','exercises']);`);
 }
 
 export function workoutIndexes(base) {
