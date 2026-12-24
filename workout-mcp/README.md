@@ -32,3 +32,7 @@ Required rules tests before rollout: the restricted reader can get and query onl
 ## Local checks
 
 Run `npm install` and `npm test` with Node 22. The test connects a real MCP HTTP client to the Worker handler and uses a fake Firebase transport. For a deployment dry run use `npx wrangler deploy --dry-run`. To check candidate authorization, start the Firestore emulator bound to 127.0.0.1 with the generated rules using fake UIDs `dedicated-reader` and `athlete` and project `demo-workout-reader`. Set `WORKOUT_TEST_EMULATOR=http://127.0.0.1:<port>` and run `node --test rules.test.mjs`. Use Java locale en-US if the emulator returns a localization error for rule denials. Live access requires a dedicated identity and independent operator authentication.
+
+## Cloudflare Workers Builds configuration
+
+The dedicated `fitness-workout-reader` Worker uses the `codex/dot-strength-workout-reader` branch, with root directory `workout-mcp` and deploy command `npx wrangler deploy`. Keep it separate from the existing nutrition Worker. The source deployment alone must not grant Firebase access: configure runtime credentials using secret storage and verify the narrowly scoped identity before enabling any real data access. This deployment does not build or release the Android application.
