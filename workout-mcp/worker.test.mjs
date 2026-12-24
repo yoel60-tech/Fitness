@@ -33,9 +33,29 @@ const fields = row => Object.fromEntries(Object.entries(row).map(([key, value]) 
 test("MCP HTTP client reads logged sets and separates plans, with limited Firestore requests", async () => {
   let queries = 0;
   const upstream = async (input, init) => {
+    if (input.endsWith("/workouts/started") || input.endsWith("/workoutPlans/plan")) {
+      assert.equal(init.method, "GET");
+      return Response.json({ updateTime: "2026-12-07T08:00:00Z", fields: fields(workouts[2]) });
+    }
     assert.equal(init.method, "POST");
     if (input.startsWith("https://securetoken.googleapis.com/")) {
       return Response.json({ user_id: "reader", id_token: "mock-id-token" });
+    }
+    if (input.endsWith(":commit")) {
+      assert.match(input, /demo-fitness.*documents:commit$/);
+      const [write] = JSON.parse(init.body).writes;
+      assert.match(write.update.name, /users\/owner\/(workouts|workoutPlans)\//);
+      if (write.currentDocument.exists === false) {
+        assert.ok(write.update.fields.id);
+        if (write.update.name.includes("/workouts/")) {
+          assert.equal(write.update.fields.activityType.stringValue, "strength");
+          assert.equal(write.update.fields.completed.booleanValue, true);
+        }
+      } else {
+        assert.deepEqual(write.currentDocument, { updateTime: "2026-12-07T08:00:00Z" });
+        assert.deepEqual(write.updateMask, { fieldPaths: ["name"] });
+      }
+      return Response.json({});
     }
     queries++;
     assert.match(input, /\/demo-fitness\/databases\/\(default\)\/documents\/users\/owner:runQuery$/);
@@ -68,8 +88,9 @@ test("MCP HTTP client reads logged sets and separates plans, with limited Firest
   await client.connect(transport);
   try {
     const { tools } = await client.listTools();
-    assert.equal(tools.length, 4);
-    assert.ok(tools.every(tool => tool.annotations.readOnlyHint));
+    assert.equal(tools.length, 8);
+    assert.equal(tools.filter(tool => tool.annotations.readOnlyHint).length, 4);
+    assert.ok(tools.every(tool => !tool.name.includes("delete")));
     const call = (name, args = {}) => client.callTool({ name, arguments: args });
     assert.equal((await call("latest_strength_workout")).structuredContent.workout.id, "started");
     assert.equal((await call("latest_strength_workout", { finishedOnly: true })).structuredContent.workout.id, "finished");
@@ -84,6 +105,16 @@ test("MCP HTTP client reads logged sets and separates plans, with limited Firest
     const { plans } = (await call("strength_plans")).structuredContent;
     assert.equal(plans[0].status, "planned");
     assert.equal(plans[0].exercises[0].sets, undefined);
+    const start = "2026-12-07T08:00:00Z", finish = "2026-12-07T08:20:00Z";
+    const record = { name: "Test", startedAt: start, finishedAt: finish, exercises: [
+      { exerciseId: "row", name: "Row", sets: [{ reps: 8, weightKg: 10, performedAt: start }] },
+    ] };
+    assert.equal((await call("create_strength_workout", { id: "new", workout: record })).structuredContent.action, "created");
+    assert.equal((await call("update_strength_workout", { id: "started", changes: { name: "Renamed" } })).structuredContent.action, "updated");
+    assert.equal((await call("create_strength_plan", { id: "new", plan: { name: "Plan", exercises: [] } })).structuredContent.action, "created");
+    assert.equal((await call("update_strength_plan", { id: "plan", changes: { name: "Renamed" } })).structuredContent.action, "updated");
+    assert.ok((await call("update_strength_workout", { id: "started", changes: { activityType: "walking" } })).isError);
+    assert.ok((await call("create_strength_plan", { id: "new", plan: { name: "Plan", exercises: record.exercises } })).isError);
     assert.ok((await call("strength_history", { from: "2026-12-07", to: "2026-12-01" })).isError);
   } finally {
     await client.close();
