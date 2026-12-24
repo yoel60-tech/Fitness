@@ -14,10 +14,15 @@ import com.google.firebase.firestore.DocumentSnapshot
 import com.google.firebase.firestore.FieldValue
 import com.google.firebase.firestore.Query
 import com.google.firebase.firestore.SetOptions
+import com.google.firebase.firestore.Source
+import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.tasks.await
+import kotlinx.coroutines.withContext
 
 /**
  * All Firestore and Cloud Function access.
@@ -138,12 +143,39 @@ class FirestoreDataSource(
     private fun entriesRef(uid: String) =
         firestore.collection("users").document(uid).collection("entries")
 
+    private fun entriesQuery(uid: String, fromMillis: Long, toMillis: Long): Query =
+        entriesRef(uid)
+            .whereGreaterThanOrEqualTo("eatenAt", Timestamp(fromMillis / 1000, 0))
+            .whereLessThan("eatenAt", Timestamp(toMillis / 1000, 0))
+            .orderBy("eatenAt", Query.Direction.ASCENDING)
+
+    /**
+     * Reads the range from the server, never from the cache, and throws if the
+     * server cannot be reached. Nothing is returned: the result lands in the
+     * cache, and the live listeners deliver it from there.
+     */
+    suspend fun fetchEntriesFromServer(uid: String, fromMillis: Long, toMillis: Long) {
+        entriesQuery(uid, fromMillis, toMillis).get(Source.SERVER).await()
+    }
+
+    private val reconnectLock = Mutex()
+
+    /**
+     * Drops the server connection and opens a new one. A connection that went
+     * quiet in the background reports no error, and its listeners keep serving
+     * the cache; this makes all of them ask again. Queued writes are kept.
+     */
+    suspend fun reconnect() = withContext(NonCancellable) {
+        reconnectLock.withLock {
+            // NonCancellable: leaving between these two would leave the app offline.
+            firestore.disableNetwork().await()
+            firestore.enableNetwork().await()
+        }
+    }
+
     fun observeEntriesBetween(uid: String, fromMillis: Long, toMillis: Long): Flow<List<MealEntry>> =
         callbackFlow {
-            val registration = entriesRef(uid)
-                .whereGreaterThanOrEqualTo("eatenAt", Timestamp(fromMillis / 1000, 0))
-                .whereLessThan("eatenAt", Timestamp(toMillis / 1000, 0))
-                .orderBy("eatenAt", Query.Direction.ASCENDING)
+            val registration = entriesQuery(uid, fromMillis, toMillis)
                 .addSnapshotListener { snapshot, error ->
                     if (error != null) {
                         close(error)
