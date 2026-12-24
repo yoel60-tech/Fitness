@@ -6,12 +6,13 @@ const origin = new URL(process.env.WORKOUT_TEST_EMULATOR);
 assert.equal(origin.hostname, "127.0.0.1");
 const base = origin.href.replace(/\/$/, "") + "/v1/projects/" + project + "/databases/(default)/documents";
 const enc = data => Buffer.from(JSON.stringify(data)).toString("base64url");
-const token = (sub, workoutRead) => enc({ alg: "none", typ: "JWT" }) + "." + enc({
+const token = (sub, workoutRead, workoutWrite) => enc({ alg: "none", typ: "JWT" }) + "." + enc({
   sub, user_id: sub, aud: project, iss: "https://securetoken.google.com/" + project,
   iat: Math.floor(Date.now() / 1000), exp: Math.floor(Date.now() / 1000) + 3600,
-  firebase: { sign_in_provider: "custom", identities: {} }, workoutRead,
+  firebase: { sign_in_provider: "custom", identities: {} }, workoutRead, workoutWrite,
 }) + ".";
 const reader = token("dedicated-reader", true);
+const editor = token("dedicated-reader", true, true);
 const athlete = token("athlete");
 const partner = token("partner");
 const familyId = { stringValue: "demo-family" };
@@ -31,14 +32,14 @@ const strength = {
 };
 const strengthFilter = { fieldFilter: { field: { fieldPath: "activityType" }, op: "EQUAL", value: { stringValue: "strength" } } };
 
-test("dedicated identity cannot write or cross the owner, activity, and collection boundaries", async () => {
+test("dedicated editor can create and update only the owner’s allowed records", async () => {
   for (const [path, fields] of Object.entries({
     "/users/athlete": { familyId },
     "/users/partner": { familyId },
     "/users/athlete/workouts/strength": strength,
     "/users/athlete/workouts/cardio": { activityType: { stringValue: "walking" } },
     "/users/athlete/workouts/legacy": { date: strength.date },
-    "/users/athlete/workoutPlans/plan": { name: strength.name },
+    "/users/athlete/workoutPlans/plan": { id: { stringValue: "plan" }, name: strength.name, exercises: { arrayValue: {} } },
     "/users/partner/workouts/strength": strength,
     "/users/partner/workoutPlans/plan": { name: strength.name },
     "/users/athlete/entries/meal": { name: strength.name },
@@ -61,13 +62,35 @@ test("dedicated identity cannot write or cross the owner, activity, and collecti
     "/users/partner/workouts/strength", "/users/partner/workoutPlans/plan",
     "/users/athlete/entries/meal", "/users/athlete/measurements/week", "/users/athlete/strengthExercises/exercise",
     "/families/demo-family/savedItems/food",
-  ]) assert.equal((await request(path, reader)).status, 403, path);
+  ]) {
+    assert.equal((await request(path, reader)).status, 403, path);
+    assert.equal((await request(path, editor)).status, 403, path);
+  }
 
   assert.equal((await request("/users/dedicated-reader", reader, "PATCH", { fields: { familyId } })).status, 403);
   assert.equal((await request("/users/dedicated-reader/workouts/strength", reader, "PATCH", { fields: strength })).status, 403);
   assert.equal((await request("/users/athlete/workouts/strength", athlete, "PATCH", { fields: strength })).status, 200);
   assert.equal((await request("/users/athlete/entries/meal", athlete)).status, 200);
   assert.equal((await request("/users/athlete/entries/meal", partner)).status, 200);
+
+  const writes = [
+    ["/users/athlete/workouts/new", { ...strength, id: { stringValue: "new" }, zoneId: { stringValue: "Asia/Jerusalem" } }],
+    ["/users/athlete/workoutPlans/new", { id: { stringValue: "new" }, name: strength.name, exercises: { arrayValue: {} } }],
+  ];
+  for (const [path, fields] of writes) {
+    assert.equal((await request(path, editor, "PATCH", { fields })).status, 200);
+    assert.equal((await request(path, editor, "PATCH", { fields: { ...fields, name: { stringValue: "Changed" } } })).status, 200);
+    assert.equal((await request(path, editor, "PATCH", { fields: { ...fields, ownerId: { stringValue: "partner" } } })).status, 403);
+    assert.equal((await request(path, editor, "DELETE")).status, 403);
+  }
+  const changedType = { ...writes[0][1], activityType: { stringValue: "walking" } };
+  assert.equal((await request(writes[0][0], editor, "PATCH", { fields: changedType })).status, 403);
+  assert.equal((await request("/users/athlete/workouts/cardio", editor, "PATCH", { fields: { ...writes[0][1], id: { stringValue: "cardio" } } })).status, 403);
+  assert.equal((await request("/users/athlete/workoutPlans/new", editor, "PATCH",
+    { fields: { ...writes[1][1], cycleSlot: { stringValue: "A" } } })).status, 403);
+  for (const path of ["/users/partner/workouts/new", "/users/athlete/entries/new", "/users/dedicated-reader"]) {
+    assert.equal((await request(path, editor, "PATCH", { fields: writes[0][1] })).status, 403);
+  }
 
   const query = (owner, collectionId, where, order) => request("/users/" + owner + ":runQuery", reader, "POST", {
     structuredQuery: { from: [{ collectionId }], ...(where && { where }),
@@ -79,7 +102,8 @@ test("dedicated identity cannot write or cross the owner, activity, and collecti
   assert.equal((await query("athlete", "workoutPlans")).status, 200);
   const recent = await query("athlete", "workouts", strengthFilter, "startedAt");
   assert.equal(recent.status, 200, JSON.stringify(recent.body));
-  assert.deepEqual(recent.body.flatMap(row => row.document?.name ?? []), [
+  assert.deepEqual(recent.body.flatMap(row => row.document?.name ?? []).sort(), [
+    "projects/" + project + "/databases/(default)/documents/users/athlete/workouts/new",
     "projects/" + project + "/databases/(default)/documents/users/athlete/workouts/strength",
   ]);
   const window = await query("athlete", "workouts", { compositeFilter: { op: "AND", filters: [
