@@ -11,29 +11,20 @@ Private, read-only Streamable HTTP MCP at `/mcp` on a new Worker. The Fitness An
 | `weekly_strength_trend` | Optional `weeks` integer 1–16, default 8; optional `asOf` date | Monday-start buckets with distinct workout days, sessions, finished sessions, sets, reps, and external kg × reps for sets with a numeric load. The current week can be partial. |
 | `strength_plans` | Empty object | Prescriptions labeled `planned`, with exercise targets and no performed sets. |
 
-Session results include the stored workout date, epoch-ms start and finish, and per-set repetitions, recorded weight and recorded time. The default date is today in Asia/Jerusalem. A missing weight or timestamp is null. Sessions with no valid recorded sets and explicitly non-strength sessions do not count. Zero sessions describes the records seen during the requested period.
+Session results include the stored workout date, epoch-ms start and finish, and per-set repetitions, recorded weight and recorded time. The default date is today in Asia/Jerusalem. A missing weight or timestamp is null. Sessions count only when Firestore explicitly records `activityType: "strength"` and they contain a valid recorded set. Older untyped workouts are outside the read permission and are not included. Zero sessions describes the records seen during the requested period.
 
 ## Provisioning and rollout
 
 1. Review and test a **dedicated** Firebase Auth reader identity. Do not reuse a household member's existing session or use a Firestore Admin service account in the Worker. This PR deliberately leaves the active rules files alone.
-2. In a reviewed rules revision, reserve a new reader UID and exclude it from the existing general signed-in rule helper, irrespective of its claims. For that one identity, add a narrowly scoped allow-read predicate requiring the dedicated UID, a `workoutRead` custom claim and the fixed owner UID, only inside the existing `workouts` and `workoutPlans` matches. No write grant. In particular, exclusion from normal rules must prevent the reader from creating its own profile with a family ID. See the predicate below. Run the rules tests against the proposed live rules before enabling the identity.
+2. In a reviewed rules revision, reserve a new reader UID and exclude it from the existing general signed-in rule helper, irrespective of its claims. For that one identity, add a narrowly scoped allow-read predicate requiring the dedicated UID, a `workoutRead` custom claim and the fixed owner UID, only inside the existing `workouts` and `workoutPlans` matches. The workout grant additionally requires `activityType == "strength"` and both workout queries include that equality filter. No write grant. In particular, exclusion from normal rules must prevent the reader from creating its own profile with a family ID. See the predicate below. Run the rules tests against the proposed live rules before enabling the identity.
 3. Provision the dedicated Auth identity and issue a refresh credential with the project's approved Firebase administrative flow. In a **new** Worker named `fitness-workout-reader`, set `FIREBASE_PROJECT_ID`, `WORKOUT_OWNER_UID`, `WORKOUT_READER_UID` and `FIREBASE_API_KEY`. Set `WORKOUT_READER_REFRESH_TOKEN` as a Worker secret. Generate an independent random 32-byte base64url token (43 unpadded characters) and set it as `WORKOUT_MCP_TOKEN`. Enter both secrets directly through the provider's private secret UI or interactive secret input. Deploy only this Worker.
 4. Smoke-test with `tools/list` and one small read. Then attach the new `/mcp` URL to Dot through a private connector that can securely send an `Authorization` bearer header. If the Dot surface requires OAuth and cannot save a private header, use an approved connector with managed credentials or add OAuth to the separate service before attaching it. A plugin package does not deploy the backend or supply authentication. Keep credentials out of the package, URL, and prompt.
 5. Tell Dot to check the latest logged session and weekly trend before suggesting a short return-to-training session. Plans are a source of exercise ideas. Only recorded sets count as performed.
 
-Example **rule fragment for review**, with placeholders resolved privately. Replace the body of the existing general helper with the first expression. Add the second predicate inside each of the two collection matches under `/users/{uid}`.
-
-```text
-return request.auth != null && request.auth.uid != 'DEDICATED_READER_UID';
-
-allow read: if request.auth != null
-  && request.auth.uid == 'DEDICATED_READER_UID'
-  && request.auth.token.workoutRead == true
-  && uid == 'WORKOUT_OWNER_UID';
-```
+Generate the review candidate with `node candidate-rules.mjs <current-rules> <current-indexes> <existing-output-directory>`, supplying `WORKOUT_READER_UID` and `WORKOUT_OWNER_UID` in the operator environment. Use a fresh output directory. The generator produces separate files, refuses to overwrite existing files, and adds the two workout indexes needed by the filtered queries. Compare the candidate with the production rules and indexes before deploying. Deploy the indexes before opening the Worker to requests.
 
 Required rules tests before rollout: the restricted reader can get and query only the intended workout and plan collections, cannot create a profile or write workouts even under its own UID, cannot read nutrition, health data or other household profiles, and cannot read another owner's workouts. Verify that existing application sessions keep their current access.
 
 ## Local checks
 
-Run `npm install` and `npm test` with Node 22. The test connects a real MCP HTTP client to the Worker handler and uses a fake Firebase transport. For a deployment dry run use `npx wrangler deploy --dry-run`. Live access requires a dedicated identity and a separately approved rules rollout.
+Run `npm install` and `npm test` with Node 22. The test connects a real MCP HTTP client to the Worker handler and uses a fake Firebase transport. For a deployment dry run use `npx wrangler deploy --dry-run`. To check candidate authorization, start the Firestore emulator bound to 127.0.0.1 with the generated rules using fake UIDs `dedicated-reader` and `athlete` and project `demo-workout-reader`. Set `WORKOUT_TEST_EMULATOR=http://127.0.0.1:<port>` and run `node --test rules.test.mjs`. Use Java locale en-US if the emulator returns a localization error for rule denials. Live access requires a dedicated identity and independent operator authentication.
