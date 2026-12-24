@@ -1,6 +1,7 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { WebStandardStreamableHTTPServerTransport } from "@modelcontextprotocol/sdk/server/webStandardStreamableHttp.js";
 import { z } from "zod";
+import { writeTools } from "./write-tools.mjs";
 
 const timezone = "Asia/Jerusalem";
 const date = z.iso.date();
@@ -34,6 +35,19 @@ function decodeFields(fields = {}) {
   return Object.fromEntries(Object.entries(fields).map(([name, value]) => [name, decode(value)]));
 }
 
+function encode(value) {
+  if (value === null) return { nullValue: null };
+  if (Array.isArray(value)) return { arrayValue: { values: value.map(encode) } };
+  if (typeof value === "object") return { mapValue: { fields: encodeFields(value) } };
+  if (typeof value === "boolean") return { booleanValue: value };
+  if (typeof value === "string") return { stringValue: value };
+  return Number.isSafeInteger(value) ? { integerValue: String(value) } : { doubleValue: value };
+}
+
+function encodeFields(fields) {
+  return Object.fromEntries(Object.entries(fields).map(([key, value]) => [key, encode(value)]));
+}
+
 function source(env, fetcher) {
   const { FIREBASE_PROJECT_ID: project, WORKOUT_OWNER_UID: owner, WORKOUT_READER_UID: reader,
     FIREBASE_API_KEY: apiKey, WORKOUT_READER_REFRESH_TOKEN: refresh } = env;
@@ -51,7 +65,17 @@ function source(env, fetcher) {
     if (payload.user_id !== reader || !payload.id_token) throw new WorkoutError("Workout reader identity did not match.");
     return payload.id_token;
   }
-  return async (collectionId, range) => {
+  const database = "projects/" + project + "/databases/(default)";
+  const documents = database + "/documents";
+  const userPath = "users/" + owner;
+  async function firestore(path, body) {
+    return fetcher("https://firestore.googleapis.com/v1/" + path, {
+      method: body ? "POST" : "GET", redirect: "error",
+      headers: { Authorization: "Bearer " + await (login ??= token()), "Content-Type": "application/json" },
+      body: body ? JSON.stringify(body) : undefined,
+    });
+  }
+  async function read(collectionId, range) {
     // Fixed path, collection names and projections. No caller-supplied UID.
     const workout = collectionId === "workouts";
     const select = workout
@@ -71,18 +95,46 @@ function source(env, fetcher) {
         { fieldFilter: { field: field("date"), op: "LESS_THAN_OR_EQUAL", value: { stringValue: range.to } } },
       ] } } : strength;
     }
-    const response = await fetcher(
-      "https://firestore.googleapis.com/v1/projects/" + project + "/databases/(default)/documents/users/" + owner + ":runQuery",
-      { method: "POST", redirect: "error", headers: { Authorization: "Bearer " + await (login ??= token()), "Content-Type": "application/json" },
-        body: JSON.stringify({ structuredQuery }) },
-    );
+    const response = await firestore(documents + "/" + userPath + ":runQuery", { structuredQuery });
     if (!response.ok) throw new WorkoutError("Firestore workout read failed (" + response.status + ").");
     const rows = (await response.json()).flatMap(row => row.document ? [
       { ...decodeFields(row.document.fields), id: row.document.name.split("/").at(-1) },
     ] : []);
     if (rows.length > maxRows && (range || !workout)) throw new WorkoutError("Too many source records. Request a shorter date range.");
     return rows;
-  };
+  }
+  async function write(tool, args) {
+    const path = documents + "/" + userPath + "/" + tool.collection + "/" + args.id;
+    let existing, precondition;
+    if (tool.create) {
+      precondition = { exists: false };
+    } else {
+      const current = await firestore(path);
+      if (!current.ok) throw new WorkoutError("Cannot read the requested record (" + current.status + ").");
+      const record = await current.json();
+      if (typeof record.updateTime !== "string") throw new WorkoutError("Record version missing.");
+      precondition = { updateTime: record.updateTime };
+      existing = decodeFields(record.fields);
+    }
+    let data;
+    try {
+      data = tool.fields(args, existing);
+    } catch (error) {
+      throw new WorkoutError(error instanceof RangeError ? "Invalid workout time zone." : error.message);
+    }
+    const write = { update: { name: path, fields: encodeFields(data) }, currentDocument: precondition };
+    if (!tool.create) write.updateMask = { fieldPaths: Object.keys(data) };
+    const response = await firestore(documents + ":commit", { writes: [write] });
+    if (!response.ok) {
+      const code = (await response.json().catch(() => null))?.error?.status;
+      if (["ABORTED", "ALREADY_EXISTS", "FAILED_PRECONDITION"].includes(code)) {
+        throw new WorkoutError("Record already exists or changed. Read the latest record before retrying.");
+      }
+      throw new WorkoutError("Firestore workout write failed (" + response.status + ").");
+    }
+    return { id: args.id, action: tool.create ? "created" : "updated" };
+  }
+  return { read, write };
 }
 
 const number = value => typeof value === "number" && Number.isFinite(value) ? value : null;
@@ -94,9 +146,9 @@ function logged(row) {
   if (number(row.startedAt) === null || !date.safeParse(row.date).success) return null;
   const exercises = array(row.exercises).flatMap(exercise => {
     const sets = array(exercise?.sets).flatMap(set => Number.isInteger(set?.reps) && set.reps > 0 ? [{
-      reps: set.reps, weightKg: number(set.weightKg), performedAtMs: number(set.performedAt),
+      id: string(set.id), reps: set.reps, weightKg: number(set.weightKg), performedAtMs: number(set.performedAt),
     }] : []);
-    return sets.length ? [{ exerciseId: string(exercise.exerciseId), name: string(exercise.name), sets }] : [];
+    return sets.length ? [{ id: string(exercise.id), exerciseId: string(exercise.exerciseId), name: string(exercise.name), sets }] : [];
   });
   if (!exercises.length) return null;
   return {
@@ -131,7 +183,7 @@ const descriptions = {
   strength_plans: "List planned strength workouts and prescribed targets. These are plans only.",
 };
 
-function register(server, read) {
+function register(server, read, write) {
   async function history(range) {
     return (await read("workouts", range)).map(logged).filter(Boolean).sort((a, b) => b.startedAtMs - a.startedAtMs);
   }
@@ -174,12 +226,25 @@ function register(server, read) {
     strength_plans: async () => ({ plans: (await read("workoutPlans")).map(row => ({
       id: row.id, status: "planned", name: string(row.name), cycleSlot: string(row.cycleSlot),
       exercises: array(row.exercises).filter(Boolean).map(exercise => ({
-        exerciseId: string(exercise.exerciseId), name: string(exercise.name), targetSets: number(exercise.targetSets),
+        id: string(exercise.id), exerciseId: string(exercise.exerciseId), name: string(exercise.name), restSeconds: number(exercise.restSeconds), targetSets: number(exercise.targetSets),
         suggestedReps: number(exercise.suggestedReps), suggestedWeightKg: number(exercise.suggestedWeightKg),
       })),
     })) }),
   };
 
+  for (const [name, tool] of Object.entries(writeTools)) {
+    server.registerTool(name, {
+      description: tool.description, inputSchema: tool.schema,
+      annotations: { readOnlyHint: false, destructiveHint: !tool.create, openWorldHint: false, idempotentHint: false },
+    }, async args => {
+      try {
+        const result = await write(tool, args);
+        return { structuredContent: result, content: [{ type: "text", text: JSON.stringify(result) }] };
+      } catch (error) {
+        return { isError: true, content: [{ type: "text", text: error instanceof WorkoutError ? error.message : "Workout write failed." }] };
+      }
+    });
+  }
   for (const [name, inputSchema] of Object.entries(inputs)) {
     server.registerTool(name, {
       description: descriptions[name], inputSchema,
@@ -208,8 +273,9 @@ export async function handle(request, env, fetcher = (input, init) => fetch(inpu
   if (request.method !== "POST") return new Response(null, { status: 405, headers: { ...headers, Allow: "POST" } });
   const server = new McpServer({ name: "fitness-workout-reader", version: "1.0.0" });
   const transport = new WebStandardStreamableHTTPServerTransport({ enableJsonResponse: true });
-  let read;
-  register(server, (...args) => (read ??= source(env, fetcher))(...args));
+  let store;
+  const getStore = () => store ??= source(env, fetcher);
+  register(server, (...args) => getStore().read(...args), (...args) => getStore().write(...args));
   try {
     await server.connect(transport);
     const response = await transport.handleRequest(request);
