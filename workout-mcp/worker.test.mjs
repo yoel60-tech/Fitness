@@ -43,12 +43,16 @@ test("MCP HTTP client reads logged sets and separates plans, with limited Firest
     const query = JSON.parse(init.body).structuredQuery;
     const [{ collectionId }] = query.from;
     assert.ok(["workouts", "workoutPlans"].includes(collectionId));
-    const constraints = query.where?.compositeFilter.filters.map(item => item.fieldFilter.value.stringValue);
-    const rows = collectionId === "workouts" ? workouts.filter(row => !constraints ||
-      (row.date >= constraints[0] && row.date <= constraints[1])) : [
+    const filters = query.where?.compositeFilter?.filters ?? (query.where ? [query.where] : []);
+    const constraints = filters.filter(item => item.fieldFilter.field.fieldPath === "date").map(item => item.fieldFilter.value.stringValue);
+    if (collectionId === "workouts") assert.deepEqual(filters[0].fieldFilter, {
+      field: { fieldPath: "activityType" }, op: "EQUAL", value: { stringValue: "strength" },
+    });
+    const rows = collectionId === "workouts" ? workouts.filter(row => row.activityType === "strength" && (!constraints.length ||
+      (row.date >= constraints[0] && row.date <= constraints[1]))) : [
       { id: "plan", name: "Plan", exercises: [{ ...performed, targetSets: 3, suggestedReps: 9 }] },
     ];
-    if (collectionId === "workouts" && !constraints) assert.equal(query.limit, 25);
+    if (collectionId === "workouts" && !constraints.length) assert.equal(query.limit, 25);
     return Response.json(rows.map(row => ({ document: { name: "documents/" + row.id, fields: fields(row) } })));
   };
   const bridge = (input, init) => handle(new Request(input, init), env, upstream);
