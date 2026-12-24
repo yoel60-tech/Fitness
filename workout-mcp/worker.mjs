@@ -63,11 +63,13 @@ function source(env, fetcher) {
       orderBy: [{ field: field(workout ? (range ? "date" : "startedAt") : "__name__"), direction: workout ? "DESCENDING" : "ASCENDING" }],
       limit: workout && !range ? recentScan : maxRows + 1,
     };
-    if (range) {
-      structuredQuery.where = { compositeFilter: { op: "AND", filters: [
+    if (workout) {
+      const strength = { fieldFilter: { field: field("activityType"), op: "EQUAL", value: { stringValue: "strength" } } };
+      structuredQuery.where = range ? { compositeFilter: { op: "AND", filters: [
+        strength,
         { fieldFilter: { field: field("date"), op: "GREATER_THAN_OR_EQUAL", value: { stringValue: range.from } } },
         { fieldFilter: { field: field("date"), op: "LESS_THAN_OR_EQUAL", value: { stringValue: range.to } } },
-      ] } };
+      ] } } : strength;
     }
     const response = await fetcher(
       "https://firestore.googleapis.com/v1/projects/" + project + "/databases/(default)/documents/users/" + owner + ":runQuery",
@@ -88,7 +90,7 @@ const string = value => typeof value === "string" ? value : null;
 const array = value => Array.isArray(value) ? value : [];
 
 function logged(row) {
-  if (row.activityType != null && row.activityType !== "strength") return null;
+  if (row.activityType !== "strength") return null;
   if (number(row.startedAt) === null || !date.safeParse(row.date).success) return null;
   const exercises = array(row.exercises).flatMap(exercise => {
     const sets = array(exercise?.sets).flatMap(set => Number.isInteger(set?.reps) && set.reps > 0 ? [{
